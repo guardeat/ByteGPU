@@ -1,6 +1,6 @@
 # ByteRender
 
-Generic, high-performance, cross-platform (Windows / Linux / macOS) rendering engine in C++20:
+Generic, high-performance, cross-platform (Windows / Linux / macOS) rendering engine in C++23:
 an API-agnostic RHI with a compile-time selected backend (Vulkan) and a render graph on top.
 
 - Rules: [`CLAUDE.md`](CLAUDE.md)
@@ -9,7 +9,7 @@ an API-agnostic RHI with a compile-time selected backend (Vulkan) and a render g
 
 ## Requirements
 - CMake ≥ 3.25
-- A C++20 compiler with `std::format`: GCC 13, Clang 17, MSVC 2022 or Apple Clang 15 (macOS 13.3+)
+- A C++23 compiler with `std::format`: GCC 13, Clang 17, MSVC 2022 or Apple Clang 15 (macOS 13.3+)
 - Optional: `clang-format` (23) for the `format` / `format_check` targets
 
 ## Setup

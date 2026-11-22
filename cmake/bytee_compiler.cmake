@@ -10,9 +10,9 @@ if(BYTEE_LTO)
     endif()
 endif()
 
-# C++20, warnings (as errors unless disabled) and LTO for any ByteRender-owned target (libraries, samples, tests).
+# C++23, warnings (as errors unless disabled) and LTO for any ByteRender-owned target (libraries, samples, tests).
 function(bytee_configure_target target)
-    target_compile_features(${target} PUBLIC cxx_std_20)
+    target_compile_features(${target} PUBLIC cxx_std_23)
     set_target_properties(${target} PROPERTIES CXX_EXTENSIONS OFF)
 
     if(MSVC)

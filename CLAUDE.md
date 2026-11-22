@@ -1,6 +1,6 @@
 # ByteRender — Project Rules
 
-ByteRender is a generic, reusable, cross-platform rendering engine in C++20, consumed as a library by
+ByteRender is a generic, reusable, cross-platform rendering engine in C++23, consumed as a library by
 multiple projects. **Performance is a primary goal.**
 
 - Design: `docs/architecture.md`
@@ -80,7 +80,7 @@ private:  // 4. private functions, private constructors, friend declarations
 ```
 Plain-data structs list their fields first, then any functions.
 
-## Modern C++ (C++20)
+## Modern C++ (C++23)
 - `std::string_view` for non-owning strings, `std::string` when owned. No `const char*` in APIs.
 - `std::format` for formatting; `std::span` instead of pointer + count; `std::array` for fixed sizes.
 - `enum class` always; bit flags with `core::Flags<Enum_>`.

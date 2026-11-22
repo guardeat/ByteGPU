@@ -2,7 +2,7 @@
 ---
 Language: Cpp
 BasedOnStyle: LLVM
-Standard: c++20
+Standard: c++20 # closest clang-format setting for C++23 code
 ColumnLimit: 120
 IndentWidth: 4
 AccessModifierOffset: -4

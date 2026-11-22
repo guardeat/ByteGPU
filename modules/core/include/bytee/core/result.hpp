@@ -105,7 +105,7 @@ template <class... Args_>
 #endif
 }
 
-// Value-or-error return type for fallible operations (expected-like; C++20 has no std::expected).
+// Value-or-error return type for fallible operations (expected-like; predates the move to C++23 and std::expected).
 //
 //   Result<Texture> Device::create_texture(const TextureDesc& desc) {
 //       if (failed) return make_error(ErrorCode::OutOfMemory, "texture '{}'", desc.debug_name);

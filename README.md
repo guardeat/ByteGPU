@@ -63,6 +63,9 @@ ctest --preset debug            # run tests (ctest --preset debug -LE gpu: skip 
 | `asan` | Debug + AddressSanitizer + UndefinedBehaviorSanitizer |
 | `tsan` | Debug + ThreadSanitizer |
 
+Moved the directory? CMake's caches record absolute paths: configure once with `cmake --fresh --preset <preset>` (CMake
+older than 3.30: delete `build/`).
+
 Formatting:
 
 ```sh

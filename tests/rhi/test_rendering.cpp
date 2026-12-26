@@ -7,10 +7,12 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
 #include <cstring>
+#include <format>
 
 namespace rhi = bytee::render::rhi;
 using bytee::tests::DeviceFixture;
@@ -128,6 +130,87 @@ TEST_CASE_FIXTURE(DeviceFixture, "Depth is cleared to the requested value") {
     REQUIRE_MESSAGE(downloaded.has_value(), bytee::tests::error_text(downloaded));
     for (const float value : values) {
         CHECK(value == 0.25f);
+    }
+}
+
+// Every mip and layer gets its own value, so a wrong view, size or index shows up in what is read back.
+TEST_CASE_FIXTURE(DeviceFixture, "Rendering into every mip level and array layer") {
+    constexpr uint32_t k_layers = 3;
+    constexpr bytee::core::Extent3D k_extent{.width = 16, .height = 8};
+    const uint32_t mips = rhi::full_mip_count(k_extent);
+    auto target = device.create_texture({.extent = k_extent,
+                                         .mip_levels = mips,
+                                         .array_layers = k_layers,
+                                         .format = rhi::Format::RGBA8Unorm,
+                                         .usage = TextureUsage::ColorAttachment | TextureUsage::CopySrc,
+                                         .debug_name = "mips and layers"});
+    REQUIRE_MESSAGE(target.has_value(), bytee::tests::error_text(target));
+    const auto value = [](uint32_t mip, uint32_t layer) { return static_cast<uint8_t>(10 + 40 * layer + 5 * mip); };
+
+    auto commands = device.begin_commands();
+    REQUIRE(commands.has_value());
+    const rhi::TextureBarrier to_attachment{
+        .texture = *target, .before = ResourceState::Undefined, .after = ResourceState::ColorAttachment};
+    commands->barrier({}, std::span{&to_attachment, 1});
+    for (uint32_t layer = 0; layer < k_layers; ++layer) {
+        for (uint32_t mip = 0; mip < mips; ++mip) {
+            const float shade = static_cast<float>(value(mip, layer)) / 255.0f;
+            const rhi::ColorAttachment color{
+                .texture = *target, .mip_level = mip, .array_layer = layer, .clear = {shade, shade, shade, 1.0f}};
+            commands->begin_render_pass({.colors = std::span{&color, 1}});
+            commands->end_render_pass();
+        }
+    }
+    submit_and_wait(device, std::move(*commands));
+
+    for (uint32_t layer = 0; layer < k_layers; ++layer) {
+        for (uint32_t mip = 0; mip < mips; ++mip) {
+            const bytee::core::Extent3D size = rhi::mip_extent(k_extent, mip);
+            const uint8_t shade = value(mip, layer);
+            bytee::tests::check_image(
+                bytee::tests::read_rgba8(device, *target, ResourceState::ColorAttachment, mip, layer),
+                bytee::tests::solid_image(size.width, size.height, Rgba8{shade, shade, shade, 255}), 0,
+                std::format("mip{}_layer{}", mip, layer));
+        }
+    }
+}
+
+// Shadow cascades: one depth layer rendered while the others keep their contents and state.
+TEST_CASE_FIXTURE(DeviceFixture, "Rendering into one depth layer leaves the others alone") {
+    constexpr uint32_t k_layers = 4;
+    auto depth = device.create_texture({.extent = {.width = 16, .height = 16},
+                                        .array_layers = k_layers,
+                                        .format = rhi::Format::D32Float,
+                                        .usage = TextureUsage::DepthStencilAttachment | TextureUsage::CopySrc,
+                                        .debug_name = "cascades"});
+    REQUIRE_MESSAGE(depth.has_value(), bytee::tests::error_text(depth));
+    auto commands = device.begin_commands();
+    REQUIRE(commands.has_value());
+    for (uint32_t layer = 0; layer < k_layers; ++layer) {
+        const rhi::TextureSubresources only_layer{.base_array_layer = layer, .array_layer_count = 1};
+        const rhi::TextureBarrier to_depth{.texture = *depth,
+                                           .before = ResourceState::Undefined,
+                                           .after = ResourceState::DepthWrite,
+                                           .subresources = only_layer};
+        commands->barrier({}, std::span{&to_depth, 1});
+        commands->begin_render_pass({.depth = rhi::DepthAttachment{.texture = *depth,
+                                                                   .array_layer = layer,
+                                                                   .clear_depth = 0.25f * static_cast<float>(layer)}});
+        commands->end_render_pass();
+        const rhi::TextureBarrier to_copy{.texture = *depth,
+                                          .before = ResourceState::DepthWrite,
+                                          .after = ResourceState::CopySrc,
+                                          .subresources = only_layer};
+        commands->barrier({}, std::span{&to_copy, 1});
+    }
+    submit_and_wait(device, std::move(*commands));
+
+    for (uint32_t layer = 0; layer < k_layers; ++layer) {
+        std::array<float, 16 * 16> values{};
+        auto downloaded =
+            device.download(*depth, std::as_writable_bytes(std::span{values}), {.region = {.base_array_layer = layer}});
+        REQUIRE_MESSAGE(downloaded.has_value(), bytee::tests::error_text(downloaded));
+        CHECK(std::ranges::all_of(values, [&](float v) { return v == 0.25f * static_cast<float>(layer); }));
     }
 }
 

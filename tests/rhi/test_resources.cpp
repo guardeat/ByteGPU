@@ -133,6 +133,10 @@ TEST_CASE_FIXTURE(DeviceFixture, "Invalid texture descriptions are rejected") {
             d.format = Format::D32Float;
             d.usage = TextureUsage::ColorAttachment;
         }),
+        with([](rhi::TextureDesc& d) { // 3D attachment
+            d.dimension = rhi::TextureDimension::Texture3D;
+            d.usage = TextureUsage::ColorAttachment;
+        }),
     };
     for (const rhi::TextureDesc& desc : invalid) {
         auto texture = device.create_texture(desc);

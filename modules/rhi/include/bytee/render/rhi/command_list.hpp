@@ -135,18 +135,24 @@ struct ClearColor {
     float a = 1.0f;
 };
 
-// A render target: mip level 0, array layer 0 of a texture with ColorAttachment usage, in ColorAttachment state.
+// A render target: one mip level of one array layer of a texture with ColorAttachment usage, in ColorAttachment state
+// (only that mip and layer: the others may be in any state).
 struct ColorAttachment {
     TextureHandle texture;
+    uint32_t mip_level = 0;
+    uint32_t array_layer = 0;
     LoadOp load = LoadOp::Clear;
     StoreOp store = StoreOp::Store;
     ClearColor clear;
 };
 
-// Depth (and stencil) target: mip 0, layer 0 of a texture with DepthStencilAttachment usage, in DepthWrite state.
+// Depth (and stencil) target: one mip level of one array layer of a texture with DepthStencilAttachment usage, in
+// DepthWrite state.
 // ByteRender uses reverse-Z (architecture §14): depth is cleared to 0 (far) and the depth test is GREATER.
 struct DepthAttachment {
     TextureHandle texture;
+    uint32_t mip_level = 0;
+    uint32_t array_layer = 0;
     LoadOp load = LoadOp::Clear;
     StoreOp store = StoreOp::Store;
     float clear_depth = 0.0f;
@@ -171,7 +177,7 @@ struct Viewport {
     float max_depth = 1.0f;
 };
 
-// All attachments must have the same size; the render area is the whole attachment.
+// The attached mip levels must all have the same size; the render area is the whole mip level.
 struct RenderPassDesc {
     std::span<const ColorAttachment> colors;
     std::optional<DepthAttachment> depth;

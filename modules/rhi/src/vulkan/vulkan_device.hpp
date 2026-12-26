@@ -6,6 +6,7 @@
 #include "vulkan/vulkan_instance.hpp"
 #include "vulkan/vulkan_queue.hpp"
 
+#include <bytee/core/assert.hpp>
 #include <bytee/core/log.hpp>
 #include <bytee/core/pool.hpp>
 #include <bytee/render/rhi/device.hpp>
@@ -69,11 +70,20 @@ struct PipelineRecord { // graphics and compute
 struct TextureRecord {
     VkImage image = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE; // default view (every mip level and layer); none for transfer-only textures
-    VkImageView attachment_view = VK_NULL_HANDLE; // mip 0, layer 0; only with an attachment usage (may equal `view`)
+    // One view per mip level and layer (all mips of layer 0, then of layer 1, ...); only with an attachment usage. Made
+    // with the texture, so recording needs neither locks nor allocations. A swapchain image's only one is `view`.
+    std::vector<VkImageView> attachment_views;
     bool external = false; // image owned by a swapchain: views are ours, the image and its memory are not
     VmaAllocation allocation = VK_NULL_HANDLE;
     detail::LiveObjectTracker::Id tracker_id = 0;
     TextureInfo info;
+
+    [[nodiscard]] VkImageView attachment_view(uint32_t mip_level, uint32_t array_layer) const {
+        BYTEE_ASSERT(mip_level < info.mip_levels && array_layer < info.array_layers,
+                     "attachment '{}': mip {} / layer {} does not exist ({} mips, {} layers)", info.debug_name,
+                     mip_level, array_layer, info.mip_levels, info.array_layers);
+        return attachment_views[std::size_t{array_layer} * info.mip_levels + mip_level];
+    }
 };
 
 [[nodiscard]] uint64_t to_timeout_nanoseconds(std::chrono::nanoseconds timeout) noexcept;

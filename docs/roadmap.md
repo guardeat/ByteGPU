@@ -49,10 +49,24 @@ Rendering features are validated **headless first** (image tests), presentation 
   Windows MSVC debug + ASan without GPU, macOS with MoltenVK; pushing it needs the `workflow` token scope).
 - [ ] **Step 19 — Packaging.** `install()` + CMake package config: `find_package(ByteRender)` / FetchContent.
 
+## Phase 4 — Shadows and image-based lighting support (planned 2026-12-25, not started)
+Decisions: attachment views are created with the texture (one per mip and layer; no locks or allocation while
+recording); the graph tracks states per mip and layer; a pass still uses each texture once; new fields default to
+today's behaviour. Lighting itself (IBL, materials) belongs in a layer above ByteRender.
+- [x] **Step 20 — Attachments in any mip / layer (RHI).** `mip_level` and `array_layer` on color and depth attachments,
+  one function for mip extents. Test: a different color in every mip and layer, neighbours untouched.
+- [ ] **Step 21 — Subresources in the render graph.** State, culling and barriers per mip and layer; equal neighbours
+  merge into one barrier; reading a layer no pass wrote is an error. Test: 4 layers written, all read: one barrier.
+- [ ] **Step 22 — Shadow map support.** Depth bias (positive = away from the camera; the backend handles reverse-Z), depth
+  clamp (check adapter support first), depth comparison on array textures in `bindless.glsl`.
+- [ ] **Step 23 — Cascaded shadow maps sample.** 4 cascades in one array texture, stable edges, soft filtering; headless
+  image test.
+- [ ] **Step 24 — Mip generation.** `generate_mips()`: the texture enters and leaves in `CopyDst`.
+- [ ] **Step 25 — Cubemaps.** `TextureCube` and shader functions. Test by direction (the Y flip can swap faces).
+
 ## Backlog
 - Null backend for GPU-less unit tests of RHI logic
 - Transient memory aliasing, async compute and transfer queues
-- Rendering into mip levels / array layers other than 0 (attachment view cache)
 - Pipeline cache (persisted across runs) and asynchronous pipeline creation
 - Math library decision (own vs. glm)
 - Scene / mesh / material layer on top of the graph

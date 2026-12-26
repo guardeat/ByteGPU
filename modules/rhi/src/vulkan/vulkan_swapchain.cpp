@@ -258,7 +258,7 @@ core::Result<void> detail::SwapchainImpl::create_swapchain() {
             result != VK_SUCCESS) {
             return impl.fail(result, "vkCreateImageView (swapchain)");
         }
-        record.attachment_view = record.view;
+        record.attachment_views = {record.view};
         record.info = TextureInfo{.extent = {.width = extent.width, .height = extent.height},
                                   .format = format,
                                   .usage = texture_usage,

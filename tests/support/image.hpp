@@ -68,16 +68,19 @@ inline void write_ppm(const Rgba8Image& image, const std::filesystem::path& path
     }
 }
 
-// Reads mip 0 / layer 0 of an RGBA8 texture (needs CopySrc usage) currently in `state`; it stays in `state`.
+// Reads one mip level and layer of an RGBA8 texture (needs CopySrc usage) currently in `state`; it stays in `state`.
 [[nodiscard]] inline Rgba8Image read_rgba8(render::rhi::Device& device, render::rhi::TextureHandle texture,
-                                           render::rhi::ResourceState state) {
+                                           render::rhi::ResourceState state, uint32_t mip_level = 0,
+                                           uint32_t array_layer = 0) {
     const render::rhi::TextureInfo& info = device.info(texture);
     REQUIRE(render::rhi::bytes_per_texel(info.format) == 4);
-    Rgba8Image image{.width = info.extent.width,
-                     .height = info.extent.height,
-                     .pixels = std::vector<Rgba8>(std::size_t{info.extent.width} * info.extent.height)};
-    auto downloaded =
-        device.download(texture, std::as_writable_bytes(std::span{image.pixels}), {.before = state, .after = state});
+    const core::Extent3D extent = render::rhi::mip_extent(info.extent, mip_level);
+    Rgba8Image image{.width = extent.width,
+                     .height = extent.height,
+                     .pixels = std::vector<Rgba8>(std::size_t{extent.width} * extent.height)};
+    auto downloaded = device.download(
+        texture, std::as_writable_bytes(std::span{image.pixels}),
+        {.region = {.mip_level = mip_level, .base_array_layer = array_layer}, .before = state, .after = state});
     REQUIRE_MESSAGE(downloaded.has_value(), bytee::tests::error_text(downloaded));
     return image;
 }

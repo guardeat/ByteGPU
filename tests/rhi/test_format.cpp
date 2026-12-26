@@ -20,6 +20,14 @@ TEST_CASE("Full mip chains include the 1x1 level") {
     CHECK(full_mip_count({.width = 4, .height = 4, .depth = 64}) == 7); // 3D: depth counts too
 }
 
+TEST_CASE("Mip extents halve down to 1") {
+    using bytee::core::Extent3D;
+    CHECK(mip_extent({.width = 300, .height = 20, .depth = 4}, 0) == Extent3D{.width = 300, .height = 20, .depth = 4});
+    CHECK(mip_extent({.width = 300, .height = 20, .depth = 4}, 3) == Extent3D{.width = 37, .height = 2, .depth = 1});
+    CHECK(mip_extent({.width = 300, .height = 20, .depth = 4}, 8) == Extent3D{.width = 1, .height = 1, .depth = 1});
+    CHECK(mip_extent({.width = 300, .height = 20, .depth = 4}, 40) == Extent3D{.width = 1, .height = 1, .depth = 1});
+}
+
 TEST_CASE("Format names") {
     CHECK(to_string(Format::BGRA8Srgb) == "BGRA8Srgb");
     CHECK(to_string(Format::D32FloatS8Uint) == "D32FloatS8Uint");

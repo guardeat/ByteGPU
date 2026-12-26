@@ -242,8 +242,9 @@ list is a programmer error.
   texture copies (tightly packed texel data).
 - **Render passes** (dynamic rendering): `begin_render_pass({.colors, .depth})` / `end_render_pass()`; up to 8 color
   attachments + depth(-stencil); `LoadOp` Load/Clear/DontCare, `StoreOp` Store/DontCare; depth clears to 0 by default
-  (reverse-Z). Attachments render into mip 0 / layer 0 through a dedicated single-mip attachment view (other mips and
-  layers: backlog). Barriers and copies inside a render pass assert.
+  (reverse-Z). An attachment is one mip level of one array layer (`mip_level`, `array_layer`; default 0 / 0). Textures
+  with an attachment usage own one view per mip and layer, made at creation: recording needs no locks or allocations. 3D
+  textures cannot be attachments. Barriers and copies inside a render pass assert.
 - **Downloads**: `Device::download(texture, data, {region, before, after})` reads a region back into caller memory
   (blocking; screenshots, tests, tools).
 - **Uploads**: `Device::upload(buffer | texture, data, ...)` = RAII staging buffer + copy + barriers + submit; the

@@ -126,6 +126,9 @@ if(BYTEE_ASSERTS STREQUAL "ON" OR (BYTEE_ASSERTS STREQUAL "AUTO" AND CMAKE_BUILD
     bytee_add_death_test(bytee_dispatch_without_pipeline death/dispatch_without_pipeline.cpp bytee::rhi
         "condition: context_->compute_pipeline_bound.*dispatch needs a compute pipeline")
     set_tests_properties(bytee_dispatch_without_pipeline PROPERTIES LABELS gpu)
+    bytee_add_death_test(bytee_attachment_layer_out_of_range death/attachment_layer_out_of_range.cpp bytee::rhi
+        "attachment 'layers': mip 0 / layer 2 does not exist [(]1 mips, 2 layers[)]")
+    set_tests_properties(bytee_attachment_layer_out_of_range PROPERTIES LABELS gpu)
     bytee_add_death_test(bytee_graph_resource_used_twice death/graph_resource_used_twice.cpp bytee::render_graph
         "pass 'Read and write': resource 0 is used more than once")
     set_tests_properties(bytee_graph_resource_used_twice PROPERTIES LABELS gpu)

@@ -9,6 +9,7 @@
 #include <cstring>
 #include <format>
 #include <string>
+#include <vector>
 
 namespace bytee::render::rhi {
 
@@ -89,6 +90,10 @@ core::Result<void> validate(const TextureDesc& desc, const VkPhysicalDeviceLimit
             return core::make_error(core::ErrorCode::InvalidArgument, "texture '{}': 3D textures cannot use depth",
                                     name);
         }
+        if (desc.usage.has(TextureUsage::ColorAttachment)) { // Vulkan needs a special image for 2D views of its slices
+            return core::make_error(core::ErrorCode::InvalidArgument, "texture '{}': 3D textures cannot be attachments",
+                                    name);
+        }
     }
     if (desc.mip_levels > full_mip_count(extent)) {
         return core::make_error(core::ErrorCode::InvalidArgument, "texture '{}': {} mip levels, at most {} possible",
@@ -103,6 +108,49 @@ core::Result<void> validate(const TextureDesc& desc, const VkPhysicalDeviceLimit
                                 "texture '{}': color attachments cannot use a depth format", name);
     }
     return {};
+}
+
+// Fills record.attachment_views, in the order TextureRecord::attachment_view() expects. On failure the views made so
+// far stay in the record.
+VkResult create_attachment_views(detail::DeviceImpl& impl, const TextureDesc& desc, std::string_view name,
+                                 vulkan::TextureRecord& record) {
+    record.attachment_views.reserve(std::size_t{desc.array_layers} * desc.mip_levels);
+    for (uint32_t layer = 0; layer < desc.array_layers; ++layer) {
+        for (uint32_t mip = 0; mip < desc.mip_levels; ++mip) {
+            const VkImageViewCreateInfo view_info{
+                .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+                .image = record.image,
+                .viewType = VK_IMAGE_VIEW_TYPE_2D,
+                .format = vulkan::to_vk_format(desc.format),
+                .subresourceRange = {.aspectMask = has_stencil(desc.format)
+                                                       ? VkImageAspectFlags{VK_IMAGE_ASPECT_DEPTH_BIT |
+                                                                            VK_IMAGE_ASPECT_STENCIL_BIT}
+                                                       : vulkan::aspect_mask(desc.format),
+                                     .baseMipLevel = mip,
+                                     .levelCount = 1,
+                                     .baseArrayLayer = layer,
+                                     .layerCount = 1},
+            };
+            VkImageView view = VK_NULL_HANDLE;
+            if (const VkResult result = impl.vk.vkCreateImageView(impl.device, &view_info, nullptr, &view);
+                result != VK_SUCCESS) {
+                return result;
+            }
+            record.attachment_views.push_back(view);
+            vulkan::set_debug_name(impl.device, VK_OBJECT_TYPE_IMAGE_VIEW, view,
+                                   std::format("{} attachment view (mip {}, layer {})", name, mip, layer));
+        }
+    }
+    return VK_SUCCESS;
+}
+
+void destroy_views(const detail::DeviceImpl& impl, const vulkan::TextureRecord& record) {
+    for (const VkImageView view : record.attachment_views) {
+        if (view != record.view) { // a swapchain image uses one view for both
+            impl.vk.vkDestroyImageView(impl.device, view, nullptr);
+        }
+    }
+    impl.vk.vkDestroyImageView(impl.device, record.view, nullptr);
 }
 
 } // namespace
@@ -171,10 +219,7 @@ void detail::DeviceImpl::destroy_now(BufferHandle buffer) {
 void detail::DeviceImpl::destroy_now(TextureHandle texture) {
     const std::scoped_lock lock{resources.mutex};
     vulkan::TextureRecord& record = resources.textures.get(texture);
-    if (record.attachment_view != record.view) {
-        vk.vkDestroyImageView(device, record.attachment_view, nullptr);
-    }
-    vk.vkDestroyImageView(device, record.view, nullptr);
+    destroy_views(*this, record);
     if (!record.external) {
         vmaDestroyImage(allocator, record.image, record.allocation);
     }
@@ -354,28 +399,12 @@ core::Result<Texture> Device::create_texture(const TextureDesc& desc) {
         vulkan::set_debug_name(impl.device, VK_OBJECT_TYPE_IMAGE_VIEW, record.view, std::format("{} view", name));
     }
 
-    // Attachments need a single-mip view; it covers mip 0 / layer 0 (rendering into other mips or layers: backlog).
     if (desc.usage.has_any(TextureUsage::ColorAttachment | TextureUsage::DepthStencilAttachment)) {
-        VkImageViewCreateInfo attachment_info = view_info;
-        attachment_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
-        attachment_info.subresourceRange = {
-            .aspectMask = has_stencil(desc.format)
-                              ? VkImageAspectFlags{VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT}
-                              : vulkan::aspect_mask(desc.format),
-            .baseMipLevel = 0,
-            .levelCount = 1,
-            .baseArrayLayer = 0,
-            .layerCount = 1,
-        };
-        if (const VkResult result =
-                impl.vk.vkCreateImageView(impl.device, &attachment_info, nullptr, &record.attachment_view);
-            result != VK_SUCCESS) {
-            impl.vk.vkDestroyImageView(impl.device, record.view, nullptr);
+        if (const VkResult result = create_attachment_views(impl, desc, name, record); result != VK_SUCCESS) {
+            destroy_views(impl, record);
             vmaDestroyImage(impl.allocator, record.image, record.allocation);
             return impl.fail(result, "vkCreateImageView (attachment)");
         }
-        vulkan::set_debug_name(impl.device, VK_OBJECT_TYPE_IMAGE_VIEW, record.attachment_view,
-                               std::format("{} attachment view", name));
     }
 
     record.info = TextureInfo{
@@ -401,8 +430,7 @@ core::Result<Texture> Device::create_texture(const TextureDesc& desc) {
     if (handle.is_valid()) {
         impl.write_bindless(handle, impl.resources.textures.get(handle));
     } else {
-        impl.vk.vkDestroyImageView(impl.device, record.attachment_view, nullptr);
-        impl.vk.vkDestroyImageView(impl.device, record.view, nullptr);
+        destroy_views(impl, record);
         vmaDestroyImage(impl.allocator, record.image, record.allocation);
         return core::make_error(core::ErrorCode::LimitExceeded,
                                 "texture '{}': the device's texture capacity ({}) is reached", name,

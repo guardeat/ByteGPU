@@ -16,20 +16,16 @@ namespace {
 // Barriers are recorded in fixed-size batches from the stack: no allocation however many are passed.
 constexpr std::size_t k_barrier_batch = 32;
 
-uint32_t mip_dimension(uint32_t base, uint32_t mip_level) noexcept {
-    const uint32_t value = base >> mip_level;
-    return value > 0 ? value : 1;
-}
-
 // A region with its extent resolved (zero extent = rest of the mip level from `offset`).
 core::Extent3D resolve_extent(const TextureInfo& info, const TextureRegion& region) noexcept {
     if (region.extent.width != 0 && region.extent.height != 0 && region.extent.depth != 0) {
         return region.extent;
     }
+    const core::Extent3D mip = mip_extent(info.extent, region.mip_level);
     return core::Extent3D{
-        .width = mip_dimension(info.extent.width, region.mip_level) - static_cast<uint32_t>(region.offset.x),
-        .height = mip_dimension(info.extent.height, region.mip_level) - static_cast<uint32_t>(region.offset.y),
-        .depth = mip_dimension(info.extent.depth, region.mip_level) - static_cast<uint32_t>(region.offset.z),
+        .width = mip.width - static_cast<uint32_t>(region.offset.x),
+        .height = mip.height - static_cast<uint32_t>(region.offset.y),
+        .depth = mip.depth - static_cast<uint32_t>(region.offset.z),
     };
 }
 
@@ -39,11 +35,10 @@ bool region_fits(const TextureInfo& info, const TextureRegion& region, const cor
         region.offset.y < 0 || region.offset.z < 0) {
         return false;
     }
-    return static_cast<uint64_t>(region.offset.x) + extent.width <=
-               mip_dimension(info.extent.width, region.mip_level) &&
-           static_cast<uint64_t>(region.offset.y) + extent.height <=
-               mip_dimension(info.extent.height, region.mip_level) &&
-           static_cast<uint64_t>(region.offset.z) + extent.depth <= mip_dimension(info.extent.depth, region.mip_level);
+    const core::Extent3D mip = mip_extent(info.extent, region.mip_level);
+    return static_cast<uint64_t>(region.offset.x) + extent.width <= mip.width &&
+           static_cast<uint64_t>(region.offset.y) + extent.height <= mip.height &&
+           static_cast<uint64_t>(region.offset.z) + extent.depth <= mip.depth;
 }
 
 uint64_t region_bytes(const TextureInfo& info, const TextureRegion& region, const core::Extent3D& extent) noexcept {
@@ -384,13 +379,14 @@ void CommandList::begin_render_pass(const RenderPassDesc& desc) {
     };
 
     core::Extent2D extent{};
-    const auto check_extent = [&extent](const TextureInfo& info) {
-        const core::Extent2D size{.width = info.extent.width, .height = info.extent.height};
+    const auto check_extent = [&extent](const TextureInfo& info, uint32_t mip_level) {
+        const core::Extent3D mip = mip_extent(info.extent, mip_level);
+        const core::Extent2D size{.width = mip.width, .height = mip.height};
         if (extent.width == 0) {
             extent = size;
         }
-        BYTEE_ASSERT(size == extent, "attachment '{}' is {}x{}, other attachments are {}x{}", info.debug_name,
-                     size.width, size.height, extent.width, extent.height);
+        BYTEE_ASSERT(size == extent, "attachment '{}' (mip {}) is {}x{}, other attachments are {}x{}", info.debug_name,
+                     mip_level, size.width, size.height, extent.width, extent.height);
     };
 
     std::array<VkRenderingAttachmentInfo, k_max_color_attachments> colors{};
@@ -399,10 +395,10 @@ void CommandList::begin_render_pass(const RenderPassDesc& desc) {
         const vulkan::TextureRecord& record = impl.resources.textures.get(attachment.texture);
         BYTEE_ASSERT(record.info.usage.has(TextureUsage::ColorAttachment), "texture '{}' lacks ColorAttachment usage",
                      record.info.debug_name);
-        check_extent(record.info);
+        check_extent(record.info, attachment.mip_level);
         colors[index] = VkRenderingAttachmentInfo{
             .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-            .imageView = record.attachment_view,
+            .imageView = record.attachment_view(attachment.mip_level, attachment.array_layer),
             .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
             .loadOp = to_load(attachment.load),
             .storeOp = to_store(attachment.store),
@@ -418,10 +414,10 @@ void CommandList::begin_render_pass(const RenderPassDesc& desc) {
         const vulkan::TextureRecord& record = impl.resources.textures.get(desc.depth->texture);
         BYTEE_ASSERT(record.info.usage.has(TextureUsage::DepthStencilAttachment),
                      "texture '{}' lacks DepthStencilAttachment usage", record.info.debug_name);
-        check_extent(record.info);
+        check_extent(record.info, desc.depth->mip_level);
         depth = VkRenderingAttachmentInfo{
             .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-            .imageView = record.attachment_view,
+            .imageView = record.attachment_view(desc.depth->mip_level, desc.depth->array_layer),
             .imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
             .loadOp = to_load(desc.depth->load),
             .storeOp = to_store(desc.depth->store),

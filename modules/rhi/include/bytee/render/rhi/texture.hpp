@@ -57,4 +57,13 @@ struct TextureInfo {
     return levels;
 }
 
+// Size of one mip level: every dimension halves per level (rounded down) and stays at least 1.
+[[nodiscard]] constexpr core::Extent3D mip_extent(core::Extent3D extent, uint32_t mip_level) noexcept {
+    const auto reduce = [mip_level](uint32_t size) {
+        const uint32_t reduced = mip_level < 32 ? size >> mip_level : 0;
+        return reduced > 0 ? reduced : 1;
+    };
+    return {.width = reduce(extent.width), .height = reduce(extent.height), .depth = reduce(extent.depth)};
+}
+
 } // namespace bytee::render::rhi

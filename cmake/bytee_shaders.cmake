@@ -31,20 +31,27 @@ function(bytee_add_shaders target)
         set(header "${output_dir}/${file_name}.hpp")
         set(depfile "${output_dir}/${file_name}.d")
 
+        # Two commands, because a depfile only counts for the output it names: glslang writes "<file>.spv: <includes>".
         add_custom_command(
-            OUTPUT "${header}"
+            OUTPUT "${spirv}"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${output_dir}"
             COMMAND "${BYTEE_GLSLANG_VALIDATOR}" -V --target-env vulkan1.3 --quiet $<$<CONFIG:Debug>:-g>
                     "-I${PROJECT_SOURCE_DIR}/shaders"
                     --depfile "${depfile}" -o "${spirv}" "${source_path}"
-            COMMAND "${CMAKE_COMMAND}" -DINPUT=${spirv} -DOUTPUT=${header} -DNAME=${variable_name}
-                    -DNAMESPACE=${arg_NAMESPACE}
-                    -P "${PROJECT_SOURCE_DIR}/cmake/bytee_embed_spirv.cmake"
-            DEPENDS "${source_path}" "${PROJECT_SOURCE_DIR}/cmake/bytee_embed_spirv.cmake"
+            DEPENDS "${source_path}"
             DEPFILE "${depfile}"
             COMMENT "Compiling shader ${file_name}"
             VERBATIM
             COMMAND_EXPAND_LISTS # the Debug-only "-g" must vanish in other configurations, not become an empty argument
+        )
+        add_custom_command(
+            OUTPUT "${header}"
+            COMMAND "${CMAKE_COMMAND}" -DINPUT=${spirv} -DOUTPUT=${header} -DNAME=${variable_name}
+                    -DNAMESPACE=${arg_NAMESPACE}
+                    -P "${PROJECT_SOURCE_DIR}/cmake/bytee_embed_spirv.cmake"
+            DEPENDS "${spirv}" "${PROJECT_SOURCE_DIR}/cmake/bytee_embed_spirv.cmake"
+            COMMENT "Embedding shader ${file_name}"
+            VERBATIM
         )
         target_sources(${target} PRIVATE "${header}")
     endforeach()

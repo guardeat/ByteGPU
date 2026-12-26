@@ -2,6 +2,7 @@
 
 #include "graph_passes.hpp"
 #include "graph_resources.hpp"
+#include "state_tracker.hpp"
 
 #include <bytee/core/result.hpp>
 #include <bytee/render/graph/graph_types.hpp>
@@ -9,6 +10,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace bytee::render::detail {
@@ -58,17 +60,9 @@ struct GraphSchedule {
 };
 
 // Turns declared passes and resources into a GraphSchedule: culling, validation, transient usages and barriers.
-// Keeps its per-resource scratch between frames (no allocation once warm).
 class GraphCompiler {
 private:
-    struct Tracking {
-        rhi::ResourceState state = rhi::ResourceState::Undefined;
-        bool written = false; // the last access wrote (or, for imported resources, unknown work outside the graph)
-        bool needed = false;  // culling: read or written by a pass that executes
-    };
-
-    std::vector<Tracking> texture_tracking_;
-    std::vector<Tracking> buffer_tracking_;
+    StateTracker tracker_;
 
 public:
     // InvalidArgument (naming the pass and resource) for misuse the declarations alone cannot rule out.
@@ -76,16 +70,13 @@ public:
                                              const rhi::Device& device, GraphSchedule& schedule);
 
 private:
-    [[nodiscard]] Tracking& tracking(ResourceKind kind, uint32_t index) noexcept {
-        return kind == ResourceKind::Texture ? texture_tracking_[index] : buffer_tracking_[index];
-    }
-
-    void reset_tracking(const GraphResources& resources);
     void cull(const GraphPasses& passes, const GraphResources& resources, GraphSchedule& schedule);
     [[nodiscard]] core::Result<void> schedule_pass(const GraphPasses& passes, uint32_t index,
                                                    const GraphResources& resources, GraphSchedule& schedule);
     void add_final_barriers(const GraphResources& resources, GraphSchedule& schedule);
-    void add_barrier(GraphSchedule& schedule, ResourceKind kind, uint32_t index, rhi::ResourceState state, bool writes);
+    [[nodiscard]] core::Result<void> check_written(const ResourceAccess& access, std::string_view pass_name,
+                                                   const GraphResources& resources);
+    void add_barriers(GraphSchedule& schedule, const ResourceAccess& access);
 };
 
 // Checks that need the RHI: attachment sizes and the usage flags of imported resources.

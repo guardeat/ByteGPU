@@ -30,6 +30,14 @@ std::string resource_node(ResourceKind kind, uint32_t index) {
     return std::format("{}{}", kind == ResourceKind::Texture ? "texture" : "buffer", index);
 }
 
+// The part of a texture an access uses, e.g. " (mip 0, layer 2)"; empty for all of it.
+std::string range_label(const ResourceAccess& access, const detail::GraphResources& resources) {
+    if (access.kind != ResourceKind::Texture || access.range == whole_range(resources.texture(access.resource).desc)) {
+        return {};
+    }
+    return std::format(" (mip {}, layer {})", access.range.base_mip_level, access.range.base_array_layer);
+}
+
 } // namespace
 
 std::string RenderGraph::to_graphviz() const {
@@ -62,8 +70,9 @@ std::string RenderGraph::to_graphviz() const {
         const std::string pass_node = std::format("pass{}", i);
         for (const ResourceAccess& access : passes.accesses(passes.pass(i))) {
             const std::string resource = resource_node(access.kind, access.resource);
-            std::format_to(out, "    {} -> {} [label=\"{}\"];\n", access.writes ? pass_node : resource,
-                           access.writes ? resource : pass_node, rhi::to_string(access.state));
+            std::format_to(out, "    {} -> {} [label=\"{}{}\"];\n", access.writes ? pass_node : resource,
+                           access.writes ? resource : pass_node, rhi::to_string(access.state),
+                           range_label(access, resources));
         }
     }
     dot += "}\n";

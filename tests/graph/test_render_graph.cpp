@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -591,4 +592,329 @@ TEST_CASE_FIXTURE(DeviceFixture,
     REQUIRE_FALSE(compiled.has_value());
     CHECK(compiled.error().message() == "render graph: pass 'Wrong usage' uses 'sampled only' as ColorAttachment, but "
                                         "it was created without the usage flags that state needs");
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Mip levels and array layers
+
+namespace {
+
+// Clears one mip level of one layer to a gray level.
+struct ClearSubresource {
+    render::TextureRef texture;
+    uint32_t mip_level = 0;
+    uint32_t array_layer = 0;
+    float shade = 0.0f;
+
+    void setup(render::PassBuilder& builder) {
+        builder.color_attachment({.texture = texture,
+                                  .mip_level = mip_level,
+                                  .array_layer = array_layer,
+                                  .clear = {shade, shade, shade, 1.0f}});
+    }
+    void execute(render::PassContext& /*context*/) {}
+};
+
+// Shadow cascades: each pass renders one layer of a depth array the first one creates.
+struct CascadePass {
+    render::TextureRef* cascades = nullptr;
+    uint32_t layer = 0;
+
+    void setup(render::PassBuilder& builder) {
+        if (layer == 0) {
+            *cascades = builder.create_texture(
+                "cascades",
+                {.extent = {.width = 32, .height = 32}, .array_layers = 4, .format = rhi::Format::D32Float});
+        }
+        builder.depth_attachment({.texture = *cascades, .array_layer = layer});
+    }
+    void execute(render::PassContext& /*context*/) {}
+};
+
+struct LightingPass {
+    render::TextureRef cascades;
+    render::TextureRef target;
+
+    void setup(render::PassBuilder& builder) {
+        builder.read(cascades);
+        builder.color_attachment({.texture = target});
+    }
+    void execute(render::PassContext& /*context*/) {}
+};
+
+std::vector<GraphBarrier> to_vector(std::span<const GraphBarrier> barriers) {
+    return {barriers.begin(), barriers.end()};
+}
+
+} // namespace
+
+TEST_CASE_FIXTURE(DeviceFixture, "Layers written by separate passes are read behind one barrier") {
+    rhi::Texture target = make_target(device);
+    render::RenderGraph graph{device};
+    render::TextureRef cascades;
+    std::array<CascadePass, 4> passes{};
+    for (uint32_t layer = 0; layer < passes.size(); ++layer) {
+        passes[layer] = {.cascades = &cascades, .layer = layer};
+        graph.add_pass(std::format("Cascade {}", layer), passes[layer]);
+    }
+    LightingPass lighting{.cascades = cascades,
+                          .target = graph.import_texture(
+                              "target", target, {.before = ResourceState::Undefined, .after = ResourceState::CopySrc})};
+    graph.add_pass("Lighting", lighting);
+    const auto compiled = graph.compile();
+    REQUIRE_MESSAGE(compiled.has_value(), bytee::tests::error_text(compiled));
+
+    for (uint32_t layer = 0; layer < passes.size(); ++layer) { // each cascade touches its own layer only
+        CHECK_FALSE(graph.pass(layer).culled);
+        CHECK(to_vector(graph.pass(layer).barriers) ==
+              std::vector<GraphBarrier>{{.kind = ResourceKind::Texture,
+                                         .resource = cascades.index(),
+                                         .before = ResourceState::Undefined,
+                                         .after = ResourceState::DepthWrite,
+                                         .range = {.base_array_layer = layer}}});
+    }
+    CHECK(graph.pass(4).barriers.front() == GraphBarrier{.kind = ResourceKind::Texture,
+                                                         .resource = cascades.index(),
+                                                         .before = ResourceState::DepthWrite,
+                                                         .after = ResourceState::ShaderRead,
+                                                         .range = {.array_layer_count = 4}});
+    CHECK(graph.pass(4).barriers.size() == 2); // the cascades and the target
+    CHECK(graph.to_graphviz().find("DepthWrite (mip 0, layer 2)") != std::string::npos);
+
+    const auto done = graph.execute(); // validation checks every layer's layout
+    REQUIRE_MESSAGE(done.has_value(), bytee::tests::error_text(done));
+    REQUIRE(device.wait_idle().has_value());
+}
+
+TEST_CASE_FIXTURE(DeviceFixture, "Reading an array with a layer nobody wrote is an error") {
+    rhi::Texture target = make_target(device);
+    render::RenderGraph graph{device};
+    render::TextureRef cascades;
+    std::array<CascadePass, 3> passes{}; // of four layers
+    for (uint32_t layer = 0; layer < passes.size(); ++layer) {
+        passes[layer] = {.cascades = &cascades, .layer = layer};
+        graph.add_pass("Cascade", passes[layer]);
+    }
+    LightingPass lighting{.cascades = cascades,
+                          .target = graph.import_texture(
+                              "target", target, {.before = ResourceState::Undefined, .after = ResourceState::CopySrc})};
+    graph.add_pass("Lighting", lighting);
+    const auto compiled = graph.compile();
+    REQUIRE_FALSE(compiled.has_value());
+    CHECK(compiled.error().code() == core::ErrorCode::InvalidArgument);
+    CHECK(compiled.error().message() ==
+          "render graph: pass 'Lighting' reads 'cascades' (mip 0, layer 3) before any pass writes it");
+}
+
+TEST_CASE_FIXTURE(DeviceFixture, "A pass is culled when nobody needs the layer it renders") {
+    rhi::Texture target = make_target(device);
+    render::RenderGraph graph{device};
+    render::TextureRef layers;
+    struct FirstLayer {
+        render::TextureRef* layers;
+        void setup(render::PassBuilder& builder) {
+            *layers = builder.create_texture(
+                "layers", {.extent = k_color_desc.extent, .array_layers = 2, .format = k_color_desc.format});
+            builder.color_attachment({.texture = *layers, .array_layer = 0});
+        }
+        void execute(render::PassContext& /*context*/) {}
+    };
+    struct SecondLayerAndTarget { // executes because the target is imported
+        render::TextureRef layers;
+        render::TextureRef target;
+        void setup(render::PassBuilder& builder) {
+            builder.color_attachment({.texture = layers, .array_layer = 1});
+            builder.write(target, ResourceState::CopyDst);
+        }
+        void execute(render::PassContext& /*context*/) {}
+    };
+    FirstLayer first{.layers = &layers};
+    graph.add_pass("First layer", first);
+    SecondLayerAndTarget second{
+        .layers = layers,
+        .target = graph.import_texture("target", target,
+                                       {.before = ResourceState::Undefined, .after = ResourceState::CopySrc})};
+    graph.add_pass("Second layer", second);
+    REQUIRE(graph.compile().has_value());
+    CHECK(graph.pass(0).culled);
+    CHECK_FALSE(graph.pass(1).culled);
+}
+
+TEST_CASE_FIXTURE(DeviceFixture, "Barriers merge only neighbours that come from the same state") {
+    rhi::Texture texture =
+        device
+            .create_texture({.extent = {.width = 8, .height = 8},
+                             .mip_levels = 3,
+                             .array_layers = 3,
+                             .format = rhi::Format::RGBA8Unorm,
+                             .usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::CopySrc})
+            .value();
+    render::RenderGraph graph{device};
+    const render::TextureRef ref =
+        graph.import_texture("texture", texture, {.before = ResourceState::Undefined, .after = ResourceState::CopySrc});
+    ClearSubresource clear{.texture = ref, .mip_level = 1, .array_layer = 1};
+    graph.add_pass("Clear the middle", clear);
+    REQUIRE(graph.compile().has_value());
+
+    const auto barrier = [&](ResourceState before, render::TextureRange range) {
+        return GraphBarrier{.kind = ResourceKind::Texture,
+                            .resource = ref.index(),
+                            .before = before,
+                            .after = ResourceState::CopySrc,
+                            .range = range};
+    };
+    CHECK(to_vector(graph.final_barriers()) ==
+          std::vector<GraphBarrier>{
+              barrier(ResourceState::Undefined, {.base_mip_level = 0, .array_layer_count = 3}),
+              barrier(ResourceState::Undefined, {.base_mip_level = 1, .base_array_layer = 0}),
+              barrier(ResourceState::ColorAttachment, {.base_mip_level = 1, .base_array_layer = 1}),
+              barrier(ResourceState::Undefined, {.base_mip_level = 1, .base_array_layer = 2}),
+              barrier(ResourceState::Undefined, {.base_mip_level = 2, .array_layer_count = 3}),
+          });
+    REQUIRE(graph.execute().has_value());
+    REQUIRE(device.wait_idle().has_value());
+}
+
+TEST_CASE_FIXTURE(DeviceFixture, "Every mip and layer rendered by its own pass, read back") {
+    constexpr uint32_t k_layers = 3;
+    constexpr core::Extent3D k_extent{.width = 16, .height = 8};
+    const uint32_t mips = rhi::full_mip_count(k_extent);
+    rhi::Texture texture =
+        device
+            .create_texture({.extent = k_extent,
+                             .mip_levels = mips,
+                             .array_layers = k_layers,
+                             .format = rhi::Format::RGBA8Unorm,
+                             .usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::CopySrc})
+            .value();
+    const auto value = [](uint32_t mip, uint32_t layer) { return static_cast<uint8_t>(10 + 40 * layer + 5 * mip); };
+    render::RenderGraph graph{device};
+    const render::TextureRef ref =
+        graph.import_texture("texture", texture, {.before = ResourceState::Undefined, .after = ResourceState::CopySrc});
+    std::vector<ClearSubresource> passes;
+    for (uint32_t layer = 0; layer < k_layers; ++layer) {
+        for (uint32_t mip = 0; mip < mips; ++mip) {
+            passes.push_back({.texture = ref,
+                              .mip_level = mip,
+                              .array_layer = layer,
+                              .shade = static_cast<float>(value(mip, layer)) / 255.0f});
+        }
+    }
+    for (ClearSubresource& pass : passes) {
+        graph.add_pass("Clear", pass);
+    }
+    const auto done = graph.execute();
+    REQUIRE_MESSAGE(done.has_value(), bytee::tests::error_text(done));
+    CHECK(graph.final_barriers().size() == 1); // all rendered: one state, one barrier
+
+    for (uint32_t layer = 0; layer < k_layers; ++layer) {
+        for (uint32_t mip = 0; mip < mips; ++mip) {
+            const core::Extent3D size = rhi::mip_extent(k_extent, mip);
+            const uint8_t shade = value(mip, layer);
+            bytee::tests::check_image(
+                bytee::tests::read_rgba8(device, texture, ResourceState::CopySrc, mip, layer),
+                bytee::tests::solid_image(size.width, size.height, Rgba8{shade, shade, shade, 255}), 0,
+                std::format("graph_mip{}_layer{}", mip, layer));
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(DeviceFixture, "Attachment sizes are compared at their mip levels") {
+    struct TwoTargets {
+        render::TextureRef big;
+        render::TextureRef small;
+        uint32_t big_mip = 0;
+        void setup(render::PassBuilder& builder) {
+            builder.color_attachment({.texture = big, .mip_level = big_mip});
+            builder.color_attachment({.texture = small});
+        }
+        void execute(render::PassContext& /*context*/) {}
+    };
+    const auto make = [&](uint32_t size, uint32_t mips) {
+        return device
+            .create_texture({.extent = {.width = size, .height = size},
+                             .mip_levels = mips,
+                             .format = rhi::Format::RGBA8Unorm,
+                             .usage = rhi::TextureUsage::ColorAttachment})
+            .value();
+    };
+    rhi::Texture big = make(16, 2);
+    rhi::Texture small = make(8, 1);
+    const render::ImportedStates states{.before = ResourceState::Undefined, .after = ResourceState::ColorAttachment};
+    render::RenderGraph graph{device};
+    for (const uint32_t mip : {0u, 1u}) {
+        graph.reset();
+        TwoTargets pass{.big = graph.import_texture("big", big, states),
+                        .small = graph.import_texture("small", small, states),
+                        .big_mip = mip};
+        graph.add_pass("Two targets", pass);
+        CHECK(graph.compile().has_value() == (mip == 1)); // 16x16 against 8x8, then 8x8 against 8x8
+    }
+}
+
+TEST_CASE_FIXTURE(DeviceFixture, "Mip levels of one layer keep their own barrier when their states differ") {
+    rhi::Texture texture =
+        device
+            .create_texture({.extent = {.width = 8, .height = 8},
+                             .mip_levels = 4,
+                             .format = rhi::Format::RGBA8Unorm,
+                             .usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::CopySrc})
+            .value();
+    render::RenderGraph graph{device};
+    const render::TextureRef ref =
+        graph.import_texture("texture", texture, {.before = ResourceState::Undefined, .after = ResourceState::CopySrc});
+    ClearSubresource clear{.texture = ref, .mip_level = 1};
+    graph.add_pass("Clear mip 1", clear);
+    REQUIRE(graph.compile().has_value());
+    const auto barrier = [&](ResourceState before, render::TextureRange range) {
+        return GraphBarrier{.kind = ResourceKind::Texture,
+                            .resource = ref.index(),
+                            .before = before,
+                            .after = ResourceState::CopySrc,
+                            .range = range};
+    };
+    CHECK(to_vector(graph.final_barriers()) ==
+          std::vector<GraphBarrier>{
+              barrier(ResourceState::Undefined, {.base_mip_level = 0}),
+              barrier(ResourceState::ColorAttachment, {.base_mip_level = 1}),
+              barrier(ResourceState::Undefined, {.base_mip_level = 2, .mip_level_count = 2}),
+          });
+    REQUIRE(graph.execute().has_value());
+    REQUIRE(device.wait_idle().has_value());
+}
+
+TEST_CASE_FIXTURE(DeviceFixture, "Depth layers rendered by separate passes, read back") {
+    struct ClearDepthLayer {
+        render::TextureRef texture;
+        uint32_t layer = 0;
+        void setup(render::PassBuilder& builder) {
+            builder.depth_attachment(
+                {.texture = texture, .array_layer = layer, .clear_depth = 0.25f * static_cast<float>(layer)});
+        }
+        void execute(render::PassContext& /*context*/) {}
+    };
+    rhi::Texture texture =
+        device
+            .create_texture({.extent = {.width = 16, .height = 16},
+                             .array_layers = 4,
+                             .format = rhi::Format::D32Float,
+                             .usage = rhi::TextureUsage::DepthStencilAttachment | rhi::TextureUsage::CopySrc})
+            .value();
+    render::RenderGraph graph{device};
+    const render::TextureRef ref = graph.import_texture(
+        "cascades", texture, {.before = ResourceState::Undefined, .after = ResourceState::CopySrc});
+    std::array<ClearDepthLayer, 4> passes{};
+    for (uint32_t layer = 0; layer < passes.size(); ++layer) {
+        passes[layer] = {.texture = ref, .layer = layer};
+        graph.add_pass("Clear depth", passes[layer]);
+    }
+    const auto done = graph.execute();
+    REQUIRE_MESSAGE(done.has_value(), bytee::tests::error_text(done));
+    for (uint32_t layer = 0; layer < passes.size(); ++layer) {
+        std::array<float, 16 * 16> values{};
+        const auto downloaded = device.download(texture, std::as_writable_bytes(std::span{values}),
+                                                {.region = {.base_array_layer = layer}});
+        REQUIRE_MESSAGE(downloaded.has_value(), bytee::tests::error_text(downloaded));
+        CHECK(std::ranges::all_of(values, [&](float v) { return v == 0.25f * static_cast<float>(layer); }));
+    }
 }

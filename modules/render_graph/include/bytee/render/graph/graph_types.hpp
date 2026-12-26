@@ -53,6 +53,20 @@ struct TextureDesc {
     friend constexpr bool operator==(const TextureDesc&, const TextureDesc&) noexcept = default;
 };
 
+// Mip levels and array layers of a texture, as actual counts. Buffers and plain textures have one of each.
+struct TextureRange {
+    uint32_t base_mip_level = 0;
+    uint32_t mip_level_count = 1;
+    uint32_t base_array_layer = 0;
+    uint32_t array_layer_count = 1;
+
+    friend constexpr bool operator==(const TextureRange&, const TextureRange&) noexcept = default;
+};
+
+[[nodiscard]] constexpr TextureRange whole_range(const TextureDesc& desc) noexcept {
+    return {.mip_level_count = desc.mip_levels, .array_layer_count = desc.array_layers};
+}
+
 // Transient buffers live in device memory; CPU-visible buffers are imported.
 struct BufferDesc {
     uint64_t size = 0;
@@ -67,9 +81,12 @@ struct ImportedStates {
     rhi::ResourceState after = rhi::ResourceState::ShaderRead;
 };
 
-// Render targets of a pass: the graph begins and ends the render pass around execute().
+// Render targets of a pass, each one mip level of one array layer: the graph begins and ends the render pass around
+// execute().
 struct ColorAttachment {
     TextureRef texture;
+    uint32_t mip_level = 0;
+    uint32_t array_layer = 0;
     rhi::LoadOp load = rhi::LoadOp::Clear;
     rhi::StoreOp store = rhi::StoreOp::Store;
     rhi::ClearColor clear;
@@ -77,6 +94,8 @@ struct ColorAttachment {
 
 struct DepthAttachment {
     TextureRef texture;
+    uint32_t mip_level = 0;
+    uint32_t array_layer = 0;
     rhi::LoadOp load = rhi::LoadOp::Clear;
     rhi::StoreOp store = rhi::StoreOp::Store;
     float clear_depth = 0.0f; // reverse-Z: 0 is far
@@ -94,6 +113,8 @@ struct ResourceAccess {
     uint32_t resource = k_invalid_graph_index; // TextureRef / BufferRef index
     rhi::ResourceState state = rhi::ResourceState::Undefined;
     bool writes = false;
+    // Textures: the part used (attachments use one mip and layer, everything else the whole texture).
+    TextureRange range{};
 
     friend constexpr bool operator==(const ResourceAccess&, const ResourceAccess&) noexcept = default;
 };
@@ -104,6 +125,7 @@ struct GraphBarrier {
     uint32_t resource = k_invalid_graph_index;
     rhi::ResourceState before = rhi::ResourceState::Undefined;
     rhi::ResourceState after = rhi::ResourceState::Undefined;
+    TextureRange range{}; // textures: the part that changes state
 
     friend constexpr bool operator==(const GraphBarrier&, const GraphBarrier&) noexcept = default;
 };

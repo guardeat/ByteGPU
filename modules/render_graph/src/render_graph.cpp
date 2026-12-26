@@ -84,6 +84,8 @@ void detail::GraphState::record_pass(rhi::CommandList& commands, uint32_t index)
         const std::span<const ColorAttachment> declared = passes.colors(pass);
         for (std::size_t i = 0; i < declared.size(); ++i) {
             colors[i] = {.texture = bindings.textures[declared[i].texture.index()],
+                         .mip_level = declared[i].mip_level,
+                         .array_layer = declared[i].array_layer,
                          .load = declared[i].load,
                          .store = declared[i].store,
                          .clear = declared[i].clear};
@@ -91,6 +93,8 @@ void detail::GraphState::record_pass(rhi::CommandList& commands, uint32_t index)
         std::optional<rhi::DepthAttachment> depth;
         if (pass.depth) {
             depth = rhi::DepthAttachment{.texture = bindings.textures[pass.depth->texture.index()],
+                                         .mip_level = pass.depth->mip_level,
+                                         .array_layer = pass.depth->array_layer,
                                          .load = pass.depth->load,
                                          .store = pass.depth->store,
                                          .clear_depth = pass.depth->clear_depth,
@@ -114,8 +118,13 @@ void detail::BarrierBatch::record(rhi::CommandList& commands, std::span<const Gr
     buffers_.clear();
     for (const GraphBarrier& barrier : barriers) {
         if (barrier.kind == ResourceKind::Texture) {
-            textures_.push_back(
-                {.texture = bindings.textures[barrier.resource], .before = barrier.before, .after = barrier.after});
+            textures_.push_back({.texture = bindings.textures[barrier.resource],
+                                 .before = barrier.before,
+                                 .after = barrier.after,
+                                 .subresources = {.base_mip_level = barrier.range.base_mip_level,
+                                                  .mip_level_count = barrier.range.mip_level_count,
+                                                  .base_array_layer = barrier.range.base_array_layer,
+                                                  .array_layer_count = barrier.range.array_layer_count}});
         } else {
             buffers_.push_back(
                 {.buffer = bindings.buffers[barrier.resource], .before = barrier.before, .after = barrier.after});
@@ -266,26 +275,34 @@ BufferRef PassBuilder::create_buffer(std::string_view name, const BufferDesc& de
 }
 
 void PassBuilder::read(TextureRef texture, rhi::ResourceState state) {
-    access(ResourceKind::Texture, texture.index(), state, false);
+    access({.kind = ResourceKind::Texture,
+            .resource = texture.index(),
+            .state = state,
+            .writes = false,
+            .range = whole_range(desc(texture))});
 }
 
 void PassBuilder::write(TextureRef texture, rhi::ResourceState state) {
-    access(ResourceKind::Texture, texture.index(), state, true);
+    access({.kind = ResourceKind::Texture,
+            .resource = texture.index(),
+            .state = state,
+            .writes = true,
+            .range = whole_range(desc(texture))});
 }
 
 void PassBuilder::read(BufferRef buffer, rhi::ResourceState state) {
-    access(ResourceKind::Buffer, buffer.index(), state, false);
+    access({.kind = ResourceKind::Buffer, .resource = buffer.index(), .state = state, .writes = false});
 }
 
 void PassBuilder::write(BufferRef buffer, rhi::ResourceState state) {
-    access(ResourceKind::Buffer, buffer.index(), state, true);
+    access({.kind = ResourceKind::Buffer, .resource = buffer.index(), .state = state, .writes = true});
 }
 
 void PassBuilder::color_attachment(const ColorAttachment& attachment) {
     BYTEE_ASSERT(!rhi::is_depth_format(desc(attachment.texture).format),
                  "pass '{}': depth texture used as a color attachment",
                  state_.passes.name(state_.passes.pass(pass_index_)));
-    access(ResourceKind::Texture, attachment.texture.index(), rhi::ResourceState::ColorAttachment, true);
+    attach(attachment.texture, attachment.mip_level, attachment.array_layer, rhi::ResourceState::ColorAttachment);
     state_.passes.add_color(pass_index_, attachment);
 }
 
@@ -293,7 +310,7 @@ void PassBuilder::depth_attachment(const DepthAttachment& attachment) {
     BYTEE_ASSERT(rhi::is_depth_format(desc(attachment.texture).format),
                  "pass '{}': depth attachment needs a depth format",
                  state_.passes.name(state_.passes.pass(pass_index_)));
-    access(ResourceKind::Texture, attachment.texture.index(), rhi::ResourceState::DepthWrite, true);
+    attach(attachment.texture, attachment.mip_level, attachment.array_layer, rhi::ResourceState::DepthWrite);
     state_.passes.set_depth(pass_index_, attachment);
 }
 
@@ -305,14 +322,29 @@ const BufferDesc& PassBuilder::desc(BufferRef buffer) const {
     return state_.resources.buffer(buffer.index()).desc;
 }
 
-void PassBuilder::access(ResourceKind kind, uint32_t resource, rhi::ResourceState state, bool writes) {
+void PassBuilder::access(const ResourceAccess& access) {
     [[maybe_unused]] const std::string_view pass_name = state_.passes.name(state_.passes.pass(pass_index_));
-    BYTEE_ASSERT(resource < state_.resources.count(kind), "pass '{}': invalid {} reference {}", pass_name,
-                 kind == ResourceKind::Texture ? "texture" : "buffer", resource);
-    BYTEE_ASSERT(kind == ResourceKind::Texture ? rhi::is_texture_state(state) : rhi::is_buffer_state(state),
-                 "pass '{}': {} is not a {} state", pass_name, rhi::to_string(state),
-                 kind == ResourceKind::Texture ? "texture" : "buffer");
-    state_.passes.add_access(pass_index_, {.kind = kind, .resource = resource, .state = state, .writes = writes});
+    [[maybe_unused]] const bool is_texture = access.kind == ResourceKind::Texture;
+    BYTEE_ASSERT(access.resource < state_.resources.count(access.kind), "pass '{}': invalid {} reference {}", pass_name,
+                 is_texture ? "texture" : "buffer", access.resource);
+    BYTEE_ASSERT(is_texture ? rhi::is_texture_state(access.state) : rhi::is_buffer_state(access.state),
+                 "pass '{}': {} is not a {} state", pass_name, rhi::to_string(access.state),
+                 is_texture ? "texture" : "buffer");
+    state_.passes.add_access(pass_index_, access);
+}
+
+void PassBuilder::attach(TextureRef texture, uint32_t mip_level, uint32_t array_layer, rhi::ResourceState state) {
+    [[maybe_unused]] const TextureDesc& shape = desc(texture);
+    BYTEE_ASSERT(mip_level < shape.mip_levels && array_layer < shape.array_layers,
+                 "pass '{}': attachment '{}' has no mip {} / layer {} ({} mips, {} layers)",
+                 state_.passes.name(state_.passes.pass(pass_index_)),
+                 state_.resources.name(ResourceKind::Texture, texture.index()), mip_level, array_layer,
+                 shape.mip_levels, shape.array_layers);
+    access({.kind = ResourceKind::Texture,
+            .resource = texture.index(),
+            .state = state,
+            .writes = true,
+            .range = {.base_mip_level = mip_level, .base_array_layer = array_layer}});
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

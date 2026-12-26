@@ -120,13 +120,14 @@ public:
     [[nodiscard]] TextureRef create_texture(std::string_view name, const TextureDesc& desc);
     [[nodiscard]] BufferRef create_buffer(std::string_view name, const BufferDesc& desc);
 
-    // Each resource may be used once per pass, in one state.
+    // Each resource may be used once per pass, in one state. Reads and writes use the whole texture.
     void read(TextureRef texture, rhi::ResourceState state = rhi::ResourceState::ShaderRead);
     void write(TextureRef texture, rhi::ResourceState state = rhi::ResourceState::ShaderWrite);
     void read(BufferRef buffer, rhi::ResourceState state = rhi::ResourceState::ShaderRead);
     void write(BufferRef buffer, rhi::ResourceState state = rhi::ResourceState::ShaderWrite);
 
-    // Render targets (written in ColorAttachment / DepthWrite). A pass with attachments is a raster pass.
+    // Render targets (written in ColorAttachment / DepthWrite). A pass with attachments is a raster pass. Different
+    // passes may render into different mips and layers of one texture (shadow cascades); a later pass reads them all.
     void color_attachment(const ColorAttachment& attachment);
     void depth_attachment(const DepthAttachment& attachment);
 
@@ -138,7 +139,8 @@ private:
         : state_(state)
         , pass_index_(pass_index) {}
 
-    void access(ResourceKind kind, uint32_t resource, rhi::ResourceState state, bool writes);
+    void access(const ResourceAccess& access);
+    void attach(TextureRef texture, uint32_t mip_level, uint32_t array_layer, rhi::ResourceState state);
 };
 
 // What a pass gets in execute(): the command list and the GPU resources behind its references. Valid only during

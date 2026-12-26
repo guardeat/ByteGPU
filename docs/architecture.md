@@ -313,7 +313,9 @@ list is a programmer error.
   `builder.create_texture/create_buffer("name", desc)` — usage flags are derived from their accesses; imported ones
   from `graph.import_texture/import_buffer("name", handle, {.before, .after})`.
 - Accesses: `builder.read/write(ref, state)` with RHI resource states (one state per resource per pass, checked);
-  render targets through `builder.color_attachment/depth_attachment` (the graph begins and ends the render pass).
+  render targets through `builder.color_attachment/depth_attachment` (the graph begins and ends the render pass). An
+  attachment uses one mip level of one layer, so several passes can fill one texture (shadow cascades); reads and writes
+  use the whole texture.
 - Storage is flat arrays plus one name buffer, cleared but not freed by `reset()`: rebuilding every frame does not
   allocate once warm. `graph.pass(i)` / `texture(ref)` / `buffer(ref)` give read-only views (compile, dumps, tests).
 - **Compile** (`graph.compile()`, CPU only; `record()` runs it when the graph changed):
@@ -323,7 +325,10 @@ list is a programmer error.
     transient in a state only imported resources can be in (`Present`, `HostRead`); attachments of one pass with
     different sizes; an imported resource created without the usage its state needs.
   - Transient usage flags = union over their accesses (`ShaderRead` → Sampled, `ShaderWrite` → Storage, ...).
-  - Barriers: per resource the graph tracks the current state and whether the last access wrote. A barrier is placed
+  - States are tracked per mip level and layer (`StateTracker`); culling and validation too: a pass is culled when nobody
+    needs the layer it renders, and reading an array of which one layer was never written is an error.
+  - Barriers: the graph tracks the current state and whether the last access wrote. Neighbouring layers and mips coming
+    from the same state share one barrier, so a texture in a single state always gets exactly one. A barrier is placed
     when the state changes or a write is involved; repeated reads in one state need none. Imported resources start in
     `before` (earlier work counts as a write) and always end in `after`, even when no executing pass used them.
 - **Record / execute**: `graph.record()` → one `rhi::CommandList` (barriers, render passes for passes with attachments,
@@ -343,8 +348,9 @@ list is a programmer error.
   safe on one queue: a transient's first barrier (from `Undefined`) waits for all earlier work.
 - **Internals** (`modules/render_graph/src`, hidden behind `RenderGraph`'s pointer to `detail::GraphState`), one job
   each: `GraphResources` and `GraphPasses` hold the frame's declarations (names in one `NameTable`); `GraphCompiler`
-  turns them into a `GraphSchedule` (culling, validation, usages, barriers); `TransientPool` keeps transients across
-  frames; `GraphBindings` maps refs to GPU handles and `BarrierBatch` records barriers; `graphviz.cpp` writes the dump.
+  turns them into a `GraphSchedule` (culling, validation, usages, barriers) with a `StateTracker` for the state of every
+  mip and layer; `TransientPool` keeps transients across frames; `GraphBindings` maps refs to GPU handles and
+  `BarrierBatch` records barriers; `graphviz.cpp` writes the dump.
 - Later: transient memory aliasing, async compute, multi-queue.
 
 ## 13. Shaders and pipelines

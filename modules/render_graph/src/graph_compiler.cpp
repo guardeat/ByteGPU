@@ -1,7 +1,11 @@
 #include "graph_compiler.hpp"
 
 #include <algorithm>
+#include <cstddef>
+#include <format>
 #include <optional>
+#include <span>
+#include <string>
 #include <string_view>
 
 namespace bytee::render::detail {
@@ -39,6 +43,30 @@ core::Flags<rhi::BufferUsage> buffer_usage(rhi::ResourceState state) noexcept {
     }
 }
 
+namespace {
+
+// Joins barriers (from index `first` on, ordered by mip level) that differ only in covering successive mip levels.
+void merge_mip_levels(std::vector<GraphBarrier>& barriers, std::size_t first) {
+    std::size_t kept = first;
+    for (std::size_t i = first; i < barriers.size(); ++i) {
+        const GraphBarrier barrier = barriers[i];
+        const auto merged = std::span{barriers}.subspan(first, kept - first);
+        const auto below = std::ranges::find_if(merged, [&](const GraphBarrier& other) {
+            return other.before == barrier.before && other.range.base_array_layer == barrier.range.base_array_layer &&
+                   other.range.array_layer_count == barrier.range.array_layer_count &&
+                   other.range.base_mip_level + other.range.mip_level_count == barrier.range.base_mip_level;
+        });
+        if (below != merged.end()) {
+            ++below->range.mip_level_count;
+        } else {
+            barriers[kept++] = barrier;
+        }
+    }
+    barriers.resize(kept);
+}
+
+} // namespace
+
 core::Result<void> GraphCompiler::compile(const GraphPasses& passes, const GraphResources& resources,
                                           const rhi::Device& device, GraphSchedule& schedule) {
     schedule.clear();
@@ -46,9 +74,9 @@ core::Result<void> GraphCompiler::compile(const GraphPasses& passes, const Graph
     schedule.textures.resize(resources.texture_count());
     schedule.buffers.resize(resources.buffer_count());
 
-    reset_tracking(resources);
+    tracker_.reset(resources);
     cull(passes, resources, schedule);
-    reset_tracking(resources); // state tracking starts over for the barrier pass
+    tracker_.reset(resources); // state tracking starts over for the barrier pass
     for (uint32_t index = 0; index < passes.count(); ++index) {
         schedule.passes[index].first_barrier = static_cast<uint32_t>(schedule.barriers.size());
         if (schedule.passes[index].culled) {
@@ -63,38 +91,50 @@ core::Result<void> GraphCompiler::compile(const GraphPasses& passes, const Graph
     return {};
 }
 
-// Transients start Undefined; imported resources start in `before`, and earlier work outside the graph counts as a
-// write (so the first access always waits for it).
-void GraphCompiler::reset_tracking(const GraphResources& resources) {
-    texture_tracking_.resize(resources.texture_count());
-    buffer_tracking_.resize(resources.buffer_count());
-    for (uint32_t i = 0; i < resources.texture_count(); ++i) {
-        const GraphResources::Texture& texture = resources.texture(i);
-        texture_tracking_[i] =
-            texture.imported ? Tracking{.state = texture.states.before, .written = true} : Tracking{};
-    }
-    for (uint32_t i = 0; i < resources.buffer_count(); ++i) {
-        const GraphResources::Buffer& buffer = resources.buffer(i);
-        buffer_tracking_[i] = buffer.imported ? Tracking{.state = buffer.states.before, .written = true} : Tracking{};
-    }
-}
-
 // Last pass first: a pass executes if it writes an imported resource or something a later executing pass uses.
-// Everything an executing pass touches is needed (writes too: they may update only part of a resource).
+// Everything an executing pass touches is needed (writes too: they may update only part of it).
 void GraphCompiler::cull(const GraphPasses& passes, const GraphResources& resources, GraphSchedule& schedule) {
     for (uint32_t index = passes.count(); index-- > 0;) {
         const std::span<const ResourceAccess> accesses = passes.accesses(passes.pass(index));
         const bool culled = std::ranges::none_of(accesses, [&](const ResourceAccess& access) {
-            return access.writes && (resources.is_imported(access.kind, access.resource) ||
-                                     tracking(access.kind, access.resource).needed);
+            if (!access.writes) {
+                return false;
+            }
+            bool needed = resources.is_imported(access.kind, access.resource);
+            tracker_.for_each(access,
+                              [&](const StateTracker::Entry& entry, uint32_t, uint32_t) { needed |= entry.needed; });
+            return needed;
         });
         schedule.passes[index].culled = culled;
         if (!culled) {
             for (const ResourceAccess& access : accesses) {
-                tracking(access.kind, access.resource).needed = true;
+                tracker_.for_each(access, [](StateTracker::Entry& entry, uint32_t, uint32_t) { entry.needed = true; });
             }
         }
     }
+}
+
+// Everything a pass reads from a transient must have been written: for a texture array, every layer.
+core::Result<void> GraphCompiler::check_written(const ResourceAccess& access, std::string_view pass_name,
+                                                const GraphResources& resources) {
+    struct Subresource {
+        uint32_t mip_level = 0;
+        uint32_t array_layer = 0;
+    };
+    std::optional<Subresource> unwritten; // the first one
+    tracker_.for_each(access, [&](const StateTracker::Entry& entry, uint32_t mip_level, uint32_t array_layer) {
+        if (entry.state == rhi::ResourceState::Undefined && !unwritten) {
+            unwritten = Subresource{.mip_level = mip_level, .array_layer = array_layer};
+        }
+    });
+    if (!unwritten) {
+        return {};
+    }
+    const bool single = access.range.mip_level_count == 1 && access.range.array_layer_count == 1;
+    return core::make_error(
+        core::ErrorCode::InvalidArgument, "render graph: pass '{}' reads '{}'{} before any pass writes it", pass_name,
+        resources.name(access.kind, access.resource),
+        single ? "" : std::format(" (mip {}, layer {})", unwritten->mip_level, unwritten->array_layer));
 }
 
 core::Result<void> GraphCompiler::schedule_pass(const GraphPasses& passes, uint32_t index,
@@ -104,11 +144,8 @@ core::Result<void> GraphCompiler::schedule_pass(const GraphPasses& passes, uint3
     for (const ResourceAccess& access : passes.accesses(pass)) {
         const bool imported = resources.is_imported(access.kind, access.resource);
         const std::string_view resource_name = resources.name(access.kind, access.resource);
-        if (!imported && tracking(access.kind, access.resource).state == rhi::ResourceState::Undefined &&
-            !access.writes) {
-            return core::make_error(core::ErrorCode::InvalidArgument,
-                                    "render graph: pass '{}' reads '{}' before any pass writes it", pass_name,
-                                    resource_name);
+        if (!imported && !access.writes) {
+            BYTEE_TRY(check_written(access, pass_name, resources));
         }
         if (access.kind == ResourceKind::Texture) {
             GraphSchedule::TextureUse& use = schedule.textures[access.resource];
@@ -137,7 +174,7 @@ core::Result<void> GraphCompiler::schedule_pass(const GraphPasses& passes, uint3
                 use.usage |= usage;
             }
         }
-        add_barrier(schedule, access.kind, access.resource, access.state, access.writes);
+        add_barriers(schedule, access);
     }
     return {};
 }
@@ -147,26 +184,51 @@ void GraphCompiler::add_final_barriers(const GraphResources& resources, GraphSch
     schedule.first_final_barrier = static_cast<uint32_t>(schedule.barriers.size());
     for (uint32_t i = 0; i < resources.texture_count(); ++i) {
         if (resources.texture(i).imported) {
-            add_barrier(schedule, ResourceKind::Texture, i, resources.texture(i).states.after, false);
+            add_barriers(schedule, {.kind = ResourceKind::Texture,
+                                    .resource = i,
+                                    .state = resources.texture(i).states.after,
+                                    .range = whole_range(resources.texture(i).desc)});
         }
     }
     for (uint32_t i = 0; i < resources.buffer_count(); ++i) {
         if (resources.buffer(i).imported) {
-            add_barrier(schedule, ResourceKind::Buffer, i, resources.buffer(i).states.after, false);
+            add_barriers(schedule,
+                         {.kind = ResourceKind::Buffer, .resource = i, .state = resources.buffer(i).states.after});
         }
     }
 }
 
 // Same state with reads on both sides: nothing to wait for. Otherwise the state changes, or a write must be made
-// visible to the next access (or protected from a later write).
-void GraphCompiler::add_barrier(GraphSchedule& schedule, ResourceKind kind, uint32_t index, rhi::ResourceState state,
-                                bool writes) {
-    Tracking& current = tracking(kind, index);
-    if (current.state != state || current.written || writes) {
-        schedule.barriers.push_back({.kind = kind, .resource = index, .before = current.state, .after = state});
-    }
-    current.state = state;
-    current.written = writes;
+// visible to the next access (or protected from a later write). Neighbours coming from the same state share a barrier:
+// layers of one mip level first, then mip levels with the same layers; a texture in one state gets exactly one.
+void GraphCompiler::add_barriers(GraphSchedule& schedule, const ResourceAccess& access) {
+    const std::size_t first = schedule.barriers.size(); // only barriers of this access can grow
+    const auto extend = [&](rhi::ResourceState before, uint32_t mip_level, uint32_t array_layer) {
+        if (schedule.barriers.size() == first) {
+            return false;
+        }
+        GraphBarrier& last = schedule.barriers.back();
+        TextureRange& range = last.range;
+        if (last.before != before || range.base_mip_level != mip_level ||
+            range.base_array_layer + range.array_layer_count != array_layer) {
+            return false;
+        }
+        ++range.array_layer_count;
+        return true;
+    };
+    tracker_.for_each(access, [&](StateTracker::Entry& entry, uint32_t mip_level, uint32_t array_layer) {
+        const bool needs_barrier = entry.state != access.state || entry.written || access.writes;
+        if (needs_barrier && !extend(entry.state, mip_level, array_layer)) {
+            schedule.barriers.push_back({.kind = access.kind,
+                                         .resource = access.resource,
+                                         .before = entry.state,
+                                         .after = access.state,
+                                         .range = {.base_mip_level = mip_level, .base_array_layer = array_layer}});
+        }
+        entry.state = access.state;
+        entry.written = access.writes;
+    });
+    merge_mip_levels(schedule.barriers, first);
 }
 
 core::Result<void> validate_pass(const GraphPasses& passes, const GraphPasses::Pass& pass,
@@ -174,29 +236,33 @@ core::Result<void> validate_pass(const GraphPasses& passes, const GraphPasses::P
     const std::string_view pass_name = passes.name(pass);
 
     // Render targets of one pass share the render area.
-    std::optional<uint32_t> first_attachment;
-    const auto check_size = [&](TextureRef texture) -> core::Result<void> {
-        if (!first_attachment) {
-            first_attachment = texture.index();
+    struct Target {
+        TextureRef texture;
+        core::Extent3D extent;
+    };
+    std::optional<Target> first;
+    const auto check_size = [&](TextureRef texture, uint32_t mip_level) -> core::Result<void> {
+        const Target target{.texture = texture,
+                            .extent = rhi::mip_extent(resources.texture(texture.index()).desc.extent, mip_level)};
+        if (!first) {
+            first = target;
             return {};
         }
-        const GraphResources::Texture& first = resources.texture(*first_attachment);
-        const GraphResources::Texture& other = resources.texture(texture.index());
-        if (first.desc.extent.width != other.desc.extent.width ||
-            first.desc.extent.height != other.desc.extent.height) {
+        if (first->extent.width != target.extent.width || first->extent.height != target.extent.height) {
             return core::make_error(
                 core::ErrorCode::InvalidArgument,
                 "render graph: pass '{}' has attachments of different sizes ('{}' {}x{}, '{}' {}x{})", pass_name,
-                resources.name(first), first.desc.extent.width, first.desc.extent.height, resources.name(other),
-                other.desc.extent.width, other.desc.extent.height);
+                resources.name(ResourceKind::Texture, first->texture.index()), first->extent.width,
+                first->extent.height, resources.name(ResourceKind::Texture, texture.index()), target.extent.width,
+                target.extent.height);
         }
         return {};
     };
     for (const ColorAttachment& color : passes.colors(pass)) {
-        BYTEE_TRY(check_size(color.texture));
+        BYTEE_TRY(check_size(color.texture, color.mip_level));
     }
     if (pass.depth) {
-        BYTEE_TRY(check_size(pass.depth->texture));
+        BYTEE_TRY(check_size(pass.depth->texture, pass.depth->mip_level));
     }
 
     // Imported resources must have been created with the usage their states need (transients get it automatically).

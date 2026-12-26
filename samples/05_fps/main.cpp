@@ -3,8 +3,10 @@
 //   05_fps [--frames N]   (exit after N frames; automated runs also throw spheres and turn the camera)
 
 #include "fps_camera.hpp"
+#include "fps_controls.hpp"
 #include "frame_limit.hpp"
 #include "imgui_pass.hpp"
+#include "imgui_session.hpp"
 #include "sample_math.hpp"
 #include "sample_window.hpp"
 #include "scene_pass.hpp"
@@ -20,7 +22,6 @@
 #include <cstdint>
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
-#include <numbers>
 #include <optional>
 #include <random>
 #include <utility>
@@ -30,6 +31,7 @@ namespace render = bytee::render;
 namespace rhi = bytee::render::rhi;
 using bytee::samples::FpsCamera;
 using bytee::samples::ImGuiPass;
+using bytee::samples::ImGuiSession;
 using bytee::samples::Key;
 using bytee::samples::SampleWindow;
 using bytee::samples::ScenePass;
@@ -41,60 +43,17 @@ namespace {
 
 constexpr uint32_t k_frames_in_flight = 2;
 constexpr uint32_t k_max_spheres = 1024;
-constexpr float k_mouse_sensitivity = 0.0025f; // radians per point
-constexpr float k_walk_speed = 5.0f;           // meters per second
-constexpr float k_sprint_factor = 2.2f;
 constexpr float k_throw_interval = 0.1f; // seconds between spheres while E is held
 constexpr float k_throw_speed = 14.0f;
 
-// ImGui context and GLFW input backend for the lifetime of the sample.
-class ImGuiSession {
-public:
-    explicit ImGuiSession(const SampleWindow& window) {
-        IMGUI_CHECKVERSION();
-        ImGui::CreateContext();
-        ImGui::GetIO().IniFilename = nullptr;
-        ImGui_ImplGlfw_InitForOther(window.glfw_window(), true);
-    }
-    ImGuiSession(const ImGuiSession&) = delete;
-    ImGuiSession& operator=(const ImGuiSession&) = delete;
-    ~ImGuiSession() {
-        ImGui_ImplGlfw_Shutdown();
-        ImGui::DestroyContext();
-    }
-};
-
-// Turns keyboard and mouse into camera motion and sphere throws.
-class PlayerInput {
+// Throws spheres while E is held.
+class SphereThrower {
 private:
-    std::optional<bytee::samples::CursorPosition> last_cursor_;
     float throw_cooldown_ = 0.0f;
     std::mt19937 random_{7};
 
 public:
-    void update(const SampleWindow& window, FpsCamera& camera, SphereWorld& world, float seconds) {
-        update_cursor_capture(window);
-        if (window.is_cursor_captured()) {
-            const bytee::samples::CursorPosition cursor = window.cursor_position();
-            if (last_cursor_) {
-                camera.look(static_cast<float>(cursor.x - last_cursor_->x) * k_mouse_sensitivity,
-                            -static_cast<float>(cursor.y - last_cursor_->y) * k_mouse_sensitivity);
-            }
-            last_cursor_ = cursor;
-        } else {
-            last_cursor_.reset(); // no jump when the cursor is captured again
-        }
-
-        const float speed = k_walk_speed * (window.is_key_down(Key::LeftShift) ? k_sprint_factor : 1.0f) * seconds;
-        const float forward = (window.is_key_down(Key::W) ? 1.0f : 0.0f) - (window.is_key_down(Key::S) ? 1.0f : 0.0f);
-        const float right = (window.is_key_down(Key::D) ? 1.0f : 0.0f) - (window.is_key_down(Key::A) ? 1.0f : 0.0f);
-        const float diagonal = (forward != 0.0f && right != 0.0f) ? std::numbers::sqrt2_v<float> * 0.5f : 1.0f;
-        camera.walk(forward * speed * diagonal, right * speed * diagonal);
-        if (window.is_key_down(Key::Space)) {
-            camera.jump();
-        }
-        camera.update(seconds);
-
+    void update(const SampleWindow& window, const FpsCamera& camera, SphereWorld& world, float seconds) {
         throw_cooldown_ = std::max(throw_cooldown_ - seconds, 0.0f);
         if (window.is_key_down(Key::E) && throw_cooldown_ == 0.0f) {
             throw_sphere(camera, world);
@@ -114,16 +73,6 @@ public:
     }
 
 private:
-    // Esc releases the mouse; a click outside the HUD captures it again.
-    static void update_cursor_capture(const SampleWindow& window) {
-        if (window.is_cursor_captured() && window.is_key_down(Key::Escape)) {
-            window.set_cursor_captured(false);
-        } else if (!window.is_cursor_captured() && window.is_mouse_button_down(bytee::samples::MouseButton::Left) &&
-                   !ImGui::GetIO().WantCaptureMouse) {
-            window.set_cursor_captured(true);
-        }
-    }
-
     // A saturated color of the given hue, in linear RGB.
     static Vec3 color_from_hue(float hue) {
         const auto channel = [hue](float offset) {
@@ -208,7 +157,8 @@ int main(int argc, char** argv) {
     render::RenderGraph graph{*device};
     FpsCamera camera;
     SphereWorld world{k_max_spheres};
-    PlayerInput input;
+    bytee::samples::FpsControls controls;
+    SphereThrower thrower;
     window->set_cursor_captured(!max_frames); // automated runs leave the mouse alone
     logger.info("rendering on {} at {}x{} ({})", device->adapter().name, swapchain->extent().width,
                 swapchain->extent().height, rhi::to_string(swapchain->format()));
@@ -222,11 +172,12 @@ int main(int argc, char** argv) {
         const float seconds = std::min(std::chrono::duration<float>(now - last_time).count(), 0.1f);
         last_time = now;
 
-        input.update(*window, camera, world, seconds);
+        controls.update(*window, camera, seconds);
+        thrower.update(*window, camera, world, seconds);
         if (max_frames) { // automated run: exercise throwing, physics and camera motion
             camera.look(0.01f, 0.0f);
             if (frames % 4 == 0) {
-                input.throw_sphere(camera, world);
+                thrower.throw_sphere(camera, world);
             }
         }
         world.update(seconds);

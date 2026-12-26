@@ -14,6 +14,17 @@ add_subdirectory(00_device_info)
 add_subdirectory(01_headless_clear)
 add_subdirectory(02_triangle)
 
+# The renderer of 06_shadows; a library of its own because the tests render with it too (no window needed).
+add_library(bytee_sample_shadows STATIC 06_shadows/cascades.cpp 06_shadows/shadow_renderer.cpp)
+target_include_directories(bytee_sample_shadows PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/06_shadows"
+    "${BYTEE_SAMPLES_COMMON_DIR}"
+)
+target_link_libraries(bytee_sample_shadows PUBLIC bytee::render_graph)
+bytee_add_shaders(bytee_sample_shadows SOURCES 06_shadows/shaders/shadow.vert 06_shadows/shaders/lit.vert
+                                               06_shadows/shaders/lit.frag)
+bytee_configure_target(bytee_sample_shadows)
+
 # Windowed samples: GLFW + a small helper library (samples/common).
 if(APPLE OR WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     bytee_fetch_glfw()
@@ -44,4 +55,5 @@ if(APPLE OR WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
 
     add_subdirectory(04_imgui)
     add_subdirectory(05_fps)
+    add_subdirectory(06_shadows)
 endif()

@@ -61,6 +61,7 @@ ByteRender/
 ├── tests/
 │   ├── support/     capture log sink, GPU fixtures, image comparison
 │   ├── core/        unit tests (no GPU)
+│   ├── samples/     tests of code from samples/ (06_shadows)
 │   ├── rhi/         GPU tests through the public API, incl. headless image tests
 │   └── vulkan/      white-box backend tests (static builds only)
 └── tools/           helper scripts (e.g. macOS Homebrew Vulkan setup)
@@ -344,6 +345,10 @@ list is a programmer error.
   scissor per draw command, sRGB-correct colors, one host-visible vertex/index buffer pair per frame in flight. Input
   comes from ImGui's GLFW backend. `04_imgui` shows frame statistics and the previous frame's graph (passes, culling,
   Graphviz dump to the clipboard).
+- **Shadows** (samples, not the library): `06_shadows` renders cascaded shadow maps with one graph pass per cascade
+  into the layers of one depth array. Each cascade covers the bounding sphere of its slice of the view and moves in
+  whole texels, so shadow edges do not shimmer; neighbouring cascades fade into each other. Tests check the fit on the
+  CPU and compare the rendered image with ray-traced shadows.
 - **Transient pool**: transients survive `reset()` and are reused by a later frame with the same shape and usage;
   entries unused for `k_transient_keep_frames` (4) frames are released (deferred destruction). Reuse across frames is
   safe on one queue: a transient's first barrier (from `Undefined`) waits for all earlier work.

@@ -63,6 +63,21 @@ bytee_configure_target(bytee_gpu_tests)
 add_test(NAME bytee_gpu_tests COMMAND bytee_gpu_tests)
 set_tests_properties(bytee_gpu_tests PROPERTIES LABELS gpu)
 
+# Code of the samples: the cascade fit and the rendered shadows of 06_shadows.
+if(BYTEE_BUILD_SAMPLES)
+    add_executable(bytee_sample_tests main.cpp samples/test_cascades.cpp)
+    target_link_libraries(bytee_sample_tests PRIVATE bytee_sample_shadows bytee_doctest)
+    bytee_configure_target(bytee_sample_tests)
+    add_test(NAME bytee_sample_tests COMMAND bytee_sample_tests)
+
+    add_executable(bytee_sample_gpu_tests main.cpp samples/test_shadows.cpp)
+    target_include_directories(bytee_sample_gpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(bytee_sample_gpu_tests PRIVATE bytee_sample_shadows bytee_doctest)
+    bytee_configure_target(bytee_sample_gpu_tests)
+    add_test(NAME bytee_sample_gpu_tests COMMAND bytee_sample_gpu_tests)
+    set_tests_properties(bytee_sample_gpu_tests PROPERTIES LABELS gpu)
+endif()
+
 # White-box backend tests: use backend internals, so only for static Vulkan builds (shared builds hide them).
 if(NOT BYTEE_BUILD_SHARED AND BYTEE_RHI_BACKEND STREQUAL "Vulkan")
     add_executable(bytee_vulkan_tests

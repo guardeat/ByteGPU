@@ -59,7 +59,7 @@ today's behaviour. Lighting itself (IBL, materials) belongs in a layer above Byt
   merge into one barrier; reading a layer no pass wrote is an error. Test: 4 layers written, all read: one barrier.
 - [x] **Step 22 — Shadow map support.** Depth bias (positive = away from the camera; the backend handles reverse-Z), depth
   clamp (check adapter support first), depth comparison on array textures in `bindless.glsl`.
-- [ ] **Step 23 — Cascaded shadow maps sample.** 4 cascades in one array texture, stable edges, soft filtering; headless
+- [x] **Step 23 — Cascaded shadow maps sample.** 4 cascades in one array texture, stable edges, soft filtering; headless
   image test.
 - [ ] **Step 24 — Mip generation.** `generate_mips()`: the texture enters and leaves in `CopyDst`.
 - [ ] **Step 25 — Cubemaps.** `TextureCube` and shader functions. Test by direction (the Y flip can swap faces).

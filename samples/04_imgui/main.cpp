@@ -4,6 +4,7 @@
 
 #include "frame_limit.hpp"
 #include "imgui_pass.hpp"
+#include "imgui_session.hpp"
 #include "sample_window.hpp"
 #include "triangle_pass.hpp"
 
@@ -22,28 +23,12 @@ namespace core = bytee::core;
 namespace render = bytee::render;
 namespace rhi = bytee::render::rhi;
 using bytee::samples::ImGuiPass;
+using bytee::samples::ImGuiSession;
 using bytee::samples::TrianglePass;
 
 namespace {
 
 constexpr uint32_t k_frames_in_flight = 2;
-
-// ImGui context and GLFW input backend for the lifetime of the sample.
-class ImGuiSession {
-public:
-    explicit ImGuiSession(const bytee::samples::SampleWindow& window) {
-        IMGUI_CHECKVERSION();
-        ImGui::CreateContext();
-        ImGui::GetIO().IniFilename = nullptr; // no imgui.ini next to the executable
-        ImGui_ImplGlfw_InitForOther(window.glfw_window(), true);
-    }
-    ImGuiSession(const ImGuiSession&) = delete;
-    ImGuiSession& operator=(const ImGuiSession&) = delete;
-    ~ImGuiSession() {
-        ImGui_ImplGlfw_Shutdown();
-        ImGui::DestroyContext();
-    }
-};
 
 struct UiState {
     rhi::ClearColor background{0.02f, 0.02f, 0.03f, 1.0f};

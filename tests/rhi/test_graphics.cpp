@@ -11,8 +11,11 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <limits>
+#include <vector>
 
 namespace rhi = bytee::render::rhi;
 using bytee::tests::DeviceFixture;
@@ -160,6 +163,77 @@ TEST_CASE_FIXTURE(DeviceFixture, "Reverse-Z: the nearer surface wins whatever th
     }
 }
 
+namespace {
+
+// Draws one fullscreen triangle with a depth-only pipeline and returns the depth buffer (cleared to 0.125).
+std::vector<float> render_depth(rhi::Device& device, rhi::DepthState state, const TrianglePushConstants& constants) {
+    state.test = true;
+    state.write = true;
+    state.compare = rhi::CompareOp::Always;
+    rhi::GraphicsPipeline pipeline = device
+                                         .create_graphics_pipeline({.vertex = {.spirv = shaders::fullscreen_vert},
+                                                                    .depth_format = rhi::Format::D32Float,
+                                                                    .depth = state,
+                                                                    .debug_name = "depth only"})
+                                         .value();
+    rhi::Texture depth = device
+                             .create_texture({.extent = {.width = k_size, .height = k_size},
+                                              .format = rhi::Format::D32Float,
+                                              .usage = TextureUsage::DepthStencilAttachment | TextureUsage::CopySrc,
+                                              .debug_name = "depth"})
+                             .value();
+    auto commands = device.begin_commands();
+    REQUIRE(commands.has_value());
+    const rhi::TextureBarrier to_depth{
+        .texture = depth, .before = ResourceState::Undefined, .after = ResourceState::DepthWrite};
+    commands->barrier({}, std::span{&to_depth, 1});
+    commands->begin_render_pass({.depth = rhi::DepthAttachment{.texture = depth, .clear_depth = 0.125f}});
+    commands->bind_pipeline(pipeline);
+    commands->push_constants(constants);
+    commands->draw(3);
+    commands->end_render_pass();
+    auto done = device.submit(std::move(*commands));
+    REQUIRE_MESSAGE(done.has_value(), bytee::tests::error_text(done));
+    std::vector<float> values(std::size_t{k_size} * k_size);
+    auto downloaded = device.download(depth, std::as_writable_bytes(std::span{values}),
+                                      {.before = ResourceState::DepthWrite, .after = ResourceState::DepthWrite});
+    REQUIRE_MESSAGE(downloaded.has_value(), bytee::tests::error_text(downloaded));
+    return values;
+}
+
+} // namespace
+
+TEST_CASE_FIXTURE(DeviceFixture, "Depth bias: positive pushes away from the camera, negative pulls closer") {
+    const TrianglePushConstants flat{.depth = 0.5f};
+    CHECK(render_depth(device, {}, flat).front() == 0.5f);
+    const float away = render_depth(device, {.bias = {.constant = 65536.0f}}, flat).front();
+    const float closer = render_depth(device, {.bias = {.constant = -65536.0f}}, flat).front();
+    CHECK(away < 0.5f); // reverse-Z: farther is smaller
+    CHECK(closer > 0.5f);
+    CHECK(0.5f - away < 0.01f); // 2^16 steps of at most 2^-23
+
+    // The slope part follows the steepness: nothing on a flat surface, slope * depth change per pixel on a tilted one.
+    CHECK(render_depth(device, {.bias = {.slope = 2.0f}}, flat).front() == 0.5f);
+    const TrianglePushConstants tilted{.offset = {0.16f, 0.0f}, .depth = 0.5f};
+    const std::vector<float> plain = render_depth(device, {}, tilted);
+    const std::vector<float> biased = render_depth(device, {.bias = {.slope = 2.0f}}, tilted);
+    const float per_pixel = 0.16f * 2.0f / static_cast<float>(k_size);
+    CHECK(plain[1] - plain[0] == doctest::Approx(per_pixel).epsilon(0.01));
+    CHECK(plain[k_size / 2] - biased[k_size / 2] == doctest::Approx(2.0f * per_pixel).epsilon(0.01));
+}
+
+TEST_CASE_FIXTURE(DeviceFixture, "Depth clamp keeps geometry beyond the near and far planes") {
+    const auto all = [](const std::vector<float>& values, float expected) {
+        return std::ranges::all_of(values, [&](float v) { return v == expected; });
+    };
+    const TrianglePushConstants too_near{.depth = 1.5f};
+    const TrianglePushConstants too_far{.depth = -0.5f};
+    CHECK(all(render_depth(device, {}, too_near), 0.125f)); // clipped: only the clear value
+    CHECK(all(render_depth(device, {}, too_far), 0.125f));
+    CHECK(all(render_depth(device, {.clamp = true}, too_near), 1.0f));
+    CHECK(all(render_depth(device, {.clamp = true}, too_far), 0.0f));
+}
+
 TEST_CASE_FIXTURE(DeviceFixture, "Alpha blending") {
     rhi::GraphicsPipelineDesc desc = pipeline_desc(shaders::fullscreen_vert);
     desc.blend = rhi::BlendMode::AlphaBlend;
@@ -233,6 +307,13 @@ TEST_CASE_FIXTURE(DeviceFixture, "Invalid pipeline descriptions are rejected") {
     invalid.back().fragment = {}; // color attachments without a fragment shader
     invalid.push_back(pipeline_desc(shaders::triangle_vert));
     invalid.back().depth.test = true; // no depth format
+    invalid.push_back(pipeline_desc(shaders::triangle_vert));
+    invalid.back().depth.bias.constant = 1.0f; // no depth format
+    invalid.push_back(pipeline_desc(shaders::triangle_vert));
+    invalid.back().depth.clamp = true; // no depth format
+    invalid.push_back(pipeline_desc(shaders::triangle_vert));
+    invalid.back().depth_format = rhi::Format::D32Float;
+    invalid.back().depth.bias.slope = std::numeric_limits<float>::infinity();
     static constexpr std::array k_depth_as_color{rhi::Format::D32Float};
     invalid.push_back(pipeline_desc(shaders::triangle_vert));
     invalid.back().color_formats = k_depth_as_color;

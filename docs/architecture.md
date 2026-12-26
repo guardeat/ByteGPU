@@ -219,7 +219,8 @@ list is a programmer error.
   Sample textures in the `ShaderRead` or `DepthRead` state (both use the read-only layout the descriptors are written
   with). UV (0, 0) is the top-left texel (row 0 of the data). Storage textures: `bytee_image_load_2d` /
   `bytee_image_store_2d` (declared without a format qualifier, so the texture's own format applies), accessed in the
-  `ShaderWrite` state. Shadow maps: `bytee_sample_2d_shadow` with a comparison sampler.
+  `ShaderWrite` state. Shadow maps: `bytee_sample_2d_shadow` / `bytee_sample_2d_array_shadow` (one
+  layer, mip 0) with a comparison sampler.
 - The sets are bound once per command list (graphics and compute) and stay bound: one global pipeline layout
   (3 sets + 128 bytes of push constants) → no descriptor management in the RHI.
 
@@ -278,7 +279,7 @@ list is a programmer error.
   name and asserts in Debug; in Release the parent is deliberately leaked instead of freed (a leak is recoverable,
   a use-after-free is not).
 - Required adapter features: Vulkan 1.3, `dynamicRendering`, `synchronization2`, `timelineSemaphore`, the descriptor
-  indexing set for bindless, `bufferDeviceAddress`, `scalarBlockLayout`, `samplerAnisotropy`,
+  indexing set for bindless, `bufferDeviceAddress`, `scalarBlockLayout`, `samplerAnisotropy`, `depthClamp`,
   `shaderStorageImageRead/WriteWithoutFormat` (format-less bindless storage images); a queue family with
   graphics + compute. `AdapterInfo` reports unsupported adapters with a reason.
 - Portability: `VK_KHR_portability_enumeration` / `VK_KHR_portability_subset` enabled when exposed (MoltenVK).
@@ -360,6 +361,8 @@ list is a programmer error.
 - `GraphicsPipeline` = `core::Resource` (deferred destruction like every resource). Dynamic rendering formats, no
   vertex input state (**vertex pulling**: shaders compute vertices or read them by buffer device address via
   `GL_EXT_buffer_reference`), dynamic viewport/scissor, cull/front face, reverse-Z depth state, blend modes.
+- Shadow maps: `DepthState::bias` (constant and slope; **positive = away from the camera**, the backend flips the sign
+  for reverse-Z) and `DepthState::clamp` (geometry beyond the near and far planes is flattened onto them, not clipped).
 - One global pipeline layout: the 3 bindless sets + 128 bytes of push constants visible to every stage.
   `CommandList::push_constants(value)` for any trivially copyable value of at most 128 bytes (checked at compile time).
 - `ComputePipeline` = `core::Resource`, described by its shader alone (`ComputePipelineDesc`). Dispatch outside render

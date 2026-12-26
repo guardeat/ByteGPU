@@ -56,11 +56,23 @@ struct ShaderDesc {
     std::string_view entry_point = "main";
 };
 
+// Moves the depth of every fragment before the test and the write. Positive values push surfaces away from the camera
+// (towards depth 0), which keeps a shadow map from shadowing the surfaces it was rendered from.
+struct DepthBias {
+    float constant = 0.0f; // in smallest steps of the depth format (for D32Float: at the primitive's largest depth)
+    float slope = 0.0f;    // times the primitive's depth change per pixel: steep surfaces need more
+
+    friend constexpr bool operator==(const DepthBias&, const DepthBias&) noexcept = default;
+};
+
 // ByteRender uses reverse-Z: nearer means larger depth, so the default comparison is Greater (with depth cleared to 0).
 struct DepthState {
     bool test = false;
     bool write = false;
     CompareOp compare = CompareOp::Greater;
+    DepthBias bias;
+    bool clamp = false; // keep geometry in front of the near or behind the far plane, at the limit depth, instead of
+                        // clipping it (shadow casters between the light and the shadow map's near plane)
 };
 
 // Vertices are fetched by the vertex shader itself (vertex pulling: from buffers by device address, or computed), so

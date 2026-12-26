@@ -27,6 +27,7 @@ struct FeatureBit {
 
 constexpr std::array k_core_features{
     BYTEE_VULKAN_FEATURE(VkPhysicalDeviceFeatures, samplerAnisotropy),
+    BYTEE_VULKAN_FEATURE(VkPhysicalDeviceFeatures, depthClamp), // DepthState::clamp
     // Bindless storage images are declared without a format qualifier.
     BYTEE_VULKAN_FEATURE(VkPhysicalDeviceFeatures, shaderStorageImageReadWithoutFormat),
     BYTEE_VULKAN_FEATURE(VkPhysicalDeviceFeatures, shaderStorageImageWriteWithoutFormat),

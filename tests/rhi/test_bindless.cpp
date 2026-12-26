@@ -2,6 +2,7 @@
 // warning or error.
 
 #include "fullscreen_uv.vert.hpp"
+#include "shadow_array.frag.hpp"
 #include "support/error_text.hpp"
 #include "support/gpu_fixture.hpp"
 #include "support/image.hpp"
@@ -246,6 +247,62 @@ TEST_CASE_FIXTURE(GpuFixture, "Regression: a full texture pool frees every view 
     REQUIRE_FALSE(rejected.has_value());
     CHECK(rejected.error().code() == core::ErrorCode::LimitExceeded);
     // Device destruction now: the validation layer reports any leaked image view (the fixture fails on it).
+}
+
+TEST_CASE_FIXTURE(DeviceFixture, "Shadow comparison picks the requested layer of a depth array") {
+    constexpr std::array k_stored{0.2f, 0.5f, 0.8f};
+    rhi::Texture cascades = device
+                                .create_texture({.extent = {.width = 4, .height = 4},
+                                                 .array_layers = static_cast<uint32_t>(k_stored.size()),
+                                                 .format = rhi::Format::D32Float,
+                                                 .usage = TextureUsage::DepthStencilAttachment | TextureUsage::Sampled,
+                                                 .debug_name = "cascades"})
+                                .value();
+    auto commands = device.begin_commands();
+    REQUIRE(commands.has_value());
+    const rhi::TextureBarrier to_depth{
+        .texture = cascades, .before = ResourceState::Undefined, .after = ResourceState::DepthWrite};
+    commands->barrier({}, std::span{&to_depth, 1});
+    for (uint32_t layer = 0; layer < k_stored.size(); ++layer) {
+        commands->begin_render_pass(
+            {.depth = rhi::DepthAttachment{.texture = cascades, .array_layer = layer, .clear_depth = k_stored[layer]}});
+        commands->end_render_pass();
+    }
+    const rhi::TextureBarrier to_read{
+        .texture = cascades, .before = ResourceState::DepthWrite, .after = ResourceState::ShaderRead};
+    commands->barrier({}, std::span{&to_read, 1});
+    auto done = device.submit(std::move(*commands));
+    REQUIRE_MESSAGE(done.has_value(), bytee::tests::error_text(done));
+
+    static constexpr std::array k_formats{k_format};
+    rhi::GraphicsPipeline pipeline = device
+                                         .create_graphics_pipeline({.vertex = {.spirv = shaders::fullscreen_uv_vert},
+                                                                    .fragment = {.spirv = shaders::shadow_array_frag},
+                                                                    .color_formats = k_formats})
+                                         .value();
+    rhi::Sampler sampler =
+        device.create_sampler({.compare = rhi::CompareOp::GreaterOrEqual, .debug_name = "shadow"}).value();
+    struct ShadowPushConstants {
+        uint32_t texture_index = 0;
+        uint32_t sampler_index = 0;
+        float reference = 0.0f;
+    };
+    const auto lit_layers = [&](float reference) { // one channel per layer
+        return render(device,
+                      [&](rhi::CommandList& list) {
+                          list.bind_pipeline(pipeline);
+                          list.push_constants(ShadowPushConstants{.texture_index = rhi::bindless_index(cascades),
+                                                                  .sampler_index = rhi::bindless_index(sampler),
+                                                                  .reference = reference});
+                          list.draw(3);
+                      })
+            .at(32, 32);
+    };
+    // Reverse-Z: a point is lit when it is at least as near (large) as the stored surface.
+    CHECK(lit_layers(0.1f) == Rgba8{0, 0, 0, 255});
+    CHECK(lit_layers(0.3f) == Rgba8{255, 0, 0, 255});
+    CHECK(lit_layers(0.6f) == Rgba8{255, 255, 0, 255});
+    CHECK(lit_layers(0.9f) == Rgba8{255, 255, 255, 255});
 }
 
 // Usage check only: the descriptor/state layout agreement behind this (both use the read-only layout) cannot be

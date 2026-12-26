@@ -50,6 +50,14 @@ float bytee_sample_2d_shadow(uint texture_index, uint sampler_index, vec3 uv_ref
                    uv_reference);
 }
 
+// The same for one layer of a depth array (shadow cascades). Reads mip 0 without implicit derivatives, so the layer may
+// change from pixel to pixel and any shader stage can call it.
+float bytee_sample_2d_array_shadow(uint texture_index, uint sampler_index, vec2 uv, uint layer, float reference) {
+    return textureGrad(sampler2DArrayShadow(bytee_textures_2d_array[nonuniformEXT(texture_index)],
+                                            bytee_samplers_shadow[nonuniformEXT(sampler_index)]),
+                       vec4(uv, float(layer), reference), vec2(0.0), vec2(0.0));
+}
+
 vec4 bytee_image_load_2d(uint texture_index, ivec2 texel) {
     return imageLoad(bytee_images_2d[nonuniformEXT(texture_index)], texel);
 }

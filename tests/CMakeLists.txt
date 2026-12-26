@@ -53,6 +53,7 @@ bytee_add_shaders(bytee_gpu_tests SOURCES
     shaders/fullscreen_uv.vert
     shaders/gradient.comp
     shaders/pulled.vert
+    shaders/shadow_array.frag
     shaders/squares.comp
     shaders/textured.frag
     shaders/triangle.vert

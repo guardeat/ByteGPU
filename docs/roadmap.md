@@ -57,7 +57,7 @@ today's behaviour. Lighting itself (IBL, materials) belongs in a layer above Byt
   one function for mip extents. Test: a different color in every mip and layer, neighbours untouched.
 - [x] **Step 21 — Subresources in the render graph.** State, culling and barriers per mip and layer; equal neighbours
   merge into one barrier; reading a layer no pass wrote is an error. Test: 4 layers written, all read: one barrier.
-- [ ] **Step 22 — Shadow map support.** Depth bias (positive = away from the camera; the backend handles reverse-Z), depth
+- [x] **Step 22 — Shadow map support.** Depth bias (positive = away from the camera; the backend handles reverse-Z), depth
   clamp (check adapter support first), depth comparison on array textures in `bindless.glsl`.
 - [ ] **Step 23 — Cascaded shadow maps sample.** 4 cascades in one array texture, stable edges, soft filtering; headless
   image test.

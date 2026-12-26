@@ -6,6 +6,7 @@
 #include <bytee/core/assert.hpp>
 
 #include <array>
+#include <cmath>
 #include <format>
 #include <string>
 
@@ -131,6 +132,14 @@ core::Result<GraphicsPipeline> Device::create_graphics_pipeline(const GraphicsPi
         return core::make_error(core::ErrorCode::InvalidArgument,
                                 "pipeline '{}': depth test/write needs a depth format", name);
     }
+    const bool has_depth_bias = desc.depth.bias != DepthBias{};
+    if ((has_depth_bias || desc.depth.clamp) && desc.depth_format == Format::Undefined) {
+        return core::make_error(core::ErrorCode::InvalidArgument,
+                                "pipeline '{}': depth bias/clamp needs a depth format", name);
+    }
+    if (!std::isfinite(desc.depth.bias.constant) || !std::isfinite(desc.depth.bias.slope)) {
+        return core::make_error(core::ErrorCode::InvalidArgument, "pipeline '{}': depth bias is not finite", name);
+    }
 
     ShaderModule vertex{impl};
     ShaderModule fragment{impl};
@@ -179,9 +188,13 @@ core::Result<GraphicsPipeline> Device::create_graphics_pipeline(const GraphicsPi
         .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1};
     const VkPipelineRasterizationStateCreateInfo rasterization{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+        .depthClampEnable = desc.depth.clamp ? VK_TRUE : VK_FALSE,
         .polygonMode = VK_POLYGON_MODE_FILL,
         .cullMode = vulkan::to_vk_cull_mode(desc.cull),
         .frontFace = vulkan::to_vk_front_face(desc.front_face),
+        .depthBiasEnable = has_depth_bias ? VK_TRUE : VK_FALSE,
+        .depthBiasConstantFactor = -desc.depth.bias.constant, // Vulkan adds the bias; away is smaller in reverse-Z
+        .depthBiasSlopeFactor = -desc.depth.bias.slope,
         .lineWidth = 1.0f,
     };
     const VkPipelineMultisampleStateCreateInfo multisample{.sType =

@@ -241,7 +241,11 @@ list is a programmer error.
   owns a recycled command context (its own command pool + primary command buffer), so lists record on any thread in
   parallel without locks and without thread-local state; contexts are reused once their submission has completed, and
   a list destroyed without submitting simply returns its context. Commands: barriers, fill/copy buffer, buffer ↔
-  texture copies (tightly packed texel data).
+  texture copies (tightly packed texel data), mip generation.
+- **Mip generation**: `CommandList::generate_mips(texture)` halves level by level with linear blits, all layers at once.
+  Level 0 enters in `CopyDst`, the other levels in any state; all leave in `CopyDst`. In the render graph that is a pass
+  that writes the texture in `CopyDst`. `TextureInfo::can_generate_mips` tells whether usage and format allow it.
+  Not for 3D textures: MoltenVK blits them without filtering over depth.
 - **Render passes** (dynamic rendering): `begin_render_pass({.colors, .depth})` / `end_render_pass()`; up to 8 color
   attachments + depth(-stencil); `LoadOp` Load/Clear/DontCare, `StoreOp` Store/DontCare; depth clears to 0 by default
   (reverse-Z). An attachment is one mip level of one array layer (`mip_level`, `array_layer`; default 0 / 0). Textures

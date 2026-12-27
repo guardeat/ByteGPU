@@ -358,6 +358,67 @@ void CommandList::copy_texture_to_buffer(TextureHandle src, const TextureRegion&
     device_->vk.vkCmdCopyImageToBuffer2(context_->buffer, &copy);
 }
 
+void CommandList::generate_mips(TextureHandle texture) {
+    BYTEE_ASSERT(is_valid(), "CommandList is empty");
+    BYTEE_ASSERT(!context_->in_render_pass, "not allowed inside a render pass");
+    const vulkan::TextureRecord& record = device_->resources.textures.get(texture);
+    const TextureInfo& info = record.info;
+    BYTEE_ASSERT(info.can_generate_mips,
+                 "generate_mips: texture '{}' ({}) must be 2D, with CopyDst usage and a filterable format",
+                 info.debug_name, to_string(info.format));
+    if (info.mip_levels == 1) {
+        return;
+    }
+
+    const auto transition = [&](ResourceState before, ResourceState after, uint32_t base_mip, uint32_t mip_count) {
+        return TextureBarrier{.texture = texture,
+                              .before = before,
+                              .after = after,
+                              .subresources = {.base_mip_level = base_mip, .mip_level_count = mip_count}};
+    };
+    const auto blit_corner = [&](uint32_t mip_level) { // the corner opposite to the origin
+        const core::Extent3D extent = mip_extent(info.extent, mip_level);
+        return VkOffset3D{.x = static_cast<int32_t>(extent.width),
+                          .y = static_cast<int32_t>(extent.height),
+                          .z = static_cast<int32_t>(extent.depth)};
+    };
+    const auto blit_layers = [&](uint32_t mip_level) {
+        return VkImageSubresourceLayers{.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                                        .mipLevel = mip_level,
+                                        .baseArrayLayer = 0,
+                                        .layerCount = info.array_layers};
+    };
+
+    // Each level is written in CopyDst, then read in CopySrc for the next one.
+    const TextureBarrier discard = transition(ResourceState::Undefined, ResourceState::CopyDst, 1, k_all_mip_levels);
+    barrier({}, std::span{&discard, 1});
+    for (uint32_t mip = 1; mip < info.mip_levels; ++mip) {
+        const TextureBarrier to_source = transition(ResourceState::CopyDst, ResourceState::CopySrc, mip - 1, 1);
+        barrier({}, std::span{&to_source, 1});
+        const VkImageBlit2 region{
+            .sType = VK_STRUCTURE_TYPE_IMAGE_BLIT_2,
+            .srcSubresource = blit_layers(mip - 1),
+            .srcOffsets = {{}, blit_corner(mip - 1)},
+            .dstSubresource = blit_layers(mip),
+            .dstOffsets = {{}, blit_corner(mip)},
+        };
+        const VkBlitImageInfo2 blit{
+            .sType = VK_STRUCTURE_TYPE_BLIT_IMAGE_INFO_2,
+            .srcImage = record.image,
+            .srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            .dstImage = record.image,
+            .dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            .regionCount = 1,
+            .pRegions = &region,
+            .filter = VK_FILTER_LINEAR,
+        };
+        device_->vk.vkCmdBlitImage2(context_->buffer, &blit);
+    }
+    const TextureBarrier back =
+        transition(ResourceState::CopySrc, ResourceState::CopyDst, 0, info.mip_levels - 1); // the last one never left
+    barrier({}, std::span{&back, 1});
+}
+
 void CommandList::begin_render_pass(const RenderPassDesc& desc) {
     BYTEE_ASSERT(is_valid(), "CommandList is empty");
     BYTEE_ASSERT(!context_->in_render_pass, "render passes cannot be nested");

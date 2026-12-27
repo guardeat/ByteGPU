@@ -61,7 +61,7 @@ today's behaviour. Lighting itself (IBL, materials) belongs in a layer above Byt
   clamp (check adapter support first), depth comparison on array textures in `bindless.glsl`.
 - [x] **Step 23 — Cascaded shadow maps sample.** 4 cascades in one array texture, stable edges, soft filtering; headless
   image test.
-- [ ] **Step 24 — Mip generation.** `generate_mips()`: the texture enters and leaves in `CopyDst`.
+- [x] **Step 24 — Mip generation.** `generate_mips()`: mip 0 enters in `CopyDst`, every level leaves in it.
 - [ ] **Step 25 — Cubemaps.** `TextureCube` and shader functions. Test by direction (the Y flip can swap faces).
 
 ## Backlog

@@ -241,6 +241,11 @@ public:
     void copy_buffer_to_texture(BufferHandle src, uint64_t src_offset, TextureHandle dst, const TextureRegion& region);
     void copy_texture_to_buffer(TextureHandle src, const TextureRegion& region, BufferHandle dst, uint64_t dst_offset);
 
+    // Fills every mip level from the one above it, halving with a linear filter (sRGB formats are averaged in linear
+    // light), in all array layers. Mip level 0 must be in CopyDst; the others may be in any state, their contents are
+    // replaced. All levels end in CopyDst. Needs TextureInfo::can_generate_mips.
+    void generate_mips(TextureHandle texture);
+
     // Names a range of commands for GPU debuggers (Xcode, RenderDoc) and validation messages; no-op when the instance
     // runs without validation. Labels nest; each begin needs an end in the same command list before submission.
     void begin_debug_label(std::string_view name);

@@ -42,6 +42,9 @@ struct TextureInfo {
     uint32_t array_layers = 1;
     Format format = Format::Undefined;
     core::Flags<TextureUsage> usage;
+    // CommandList::generate_mips(): 2D textures with CopyDst usage in a format this GPU can filter (on common desktop
+    // GPUs every color format but integers; never depth).
+    bool can_generate_mips = false;
     std::string debug_name;
 };
 

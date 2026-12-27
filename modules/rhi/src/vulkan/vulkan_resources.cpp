@@ -351,6 +351,16 @@ core::Result<Texture> Device::create_texture(const TextureDesc& desc) {
     }
 
     const bool is_3d = desc.dimension == TextureDimension::Texture3D;
+    // 2D only: MoltenVK blits 3D textures without filtering over depth.
+    constexpr VkFormatFeatureFlags k_mip_generation = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT |
+                                                      VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+    const bool can_generate_mips = !is_3d && desc.usage.has(TextureUsage::CopyDst) && !is_depth_format(desc.format) &&
+                                   (format_properties.optimalTilingFeatures & k_mip_generation) == k_mip_generation;
+    VkImageUsageFlags usage = vulkan::to_vk_image_usage(desc.usage);
+    if (can_generate_mips && desc.mip_levels > 1) {
+        usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT; // generate_mips() reads each level to fill the next
+    }
+
     const VkImageCreateInfo image_info{
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .imageType = is_3d ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D,
@@ -360,7 +370,7 @@ core::Result<Texture> Device::create_texture(const TextureDesc& desc) {
         .arrayLayers = desc.array_layers,
         .samples = VK_SAMPLE_COUNT_1_BIT,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
-        .usage = vulkan::to_vk_image_usage(desc.usage),
+        .usage = usage,
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
     };
@@ -414,6 +424,7 @@ core::Result<Texture> Device::create_texture(const TextureDesc& desc) {
         .array_layers = desc.array_layers,
         .format = desc.format,
         .usage = desc.usage,
+        .can_generate_mips = can_generate_mips,
         .debug_name = std::string{name},
     };
     vulkan::set_debug_name(impl.device, VK_OBJECT_TYPE_IMAGE, record.image, name);

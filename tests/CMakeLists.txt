@@ -38,6 +38,7 @@ add_executable(bytee_gpu_tests
     rhi/test_bindless.cpp
     rhi/test_commands.cpp
     rhi/test_compute.cpp
+    rhi/test_cube.cpp
     rhi/test_device.cpp
     rhi/test_graphics.cpp
     rhi/test_instance.cpp
@@ -50,6 +51,9 @@ add_executable(bytee_gpu_tests
 target_include_directories(bytee_gpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 bytee_add_shaders(bytee_gpu_tests SOURCES
     shaders/color.frag
+    shaders/cube_shadow.frag
+    shaders/cube_view.frag
+    shaders/direction.frag
     shaders/fullscreen.vert
     shaders/fullscreen_uv.vert
     shaders/gradient.comp
@@ -147,7 +151,7 @@ if(BYTEE_ASSERTS STREQUAL "ON" OR (BYTEE_ASSERTS STREQUAL "AUTO" AND CMAKE_BUILD
         "attachment 'layers': mip 0 / layer 2 does not exist [(]1 mips, 2 layers[)]")
     set_tests_properties(bytee_attachment_layer_out_of_range PROPERTIES LABELS gpu)
     bytee_add_death_test(bytee_generate_mips_unsupported death/generate_mips_unsupported.cpp bytee::rhi
-        "generate_mips: texture 'integers' [(]R32Uint[)] must be 2D, with CopyDst usage and a filterable format")
+        "generate_mips: texture 'integers' [(]R32Uint[)] must be 2D or cube, with CopyDst usage and a filterable format")
     set_tests_properties(bytee_generate_mips_unsupported PROPERTIES LABELS gpu)
     bytee_add_death_test(bytee_graph_resource_used_twice death/graph_resource_used_twice.cpp bytee::render_graph
         "pass 'Read and write': resource 0 is used more than once")

@@ -1,7 +1,10 @@
+#include <bytee/render/rhi/cube.hpp>
 #include <bytee/render/rhi/format.hpp>
 #include <bytee/render/rhi/texture.hpp>
 
 #include <doctest/doctest.h>
+
+#include <array>
 
 using namespace bytee::render::rhi;
 
@@ -26,6 +29,20 @@ TEST_CASE("Mip extents halve down to 1") {
     CHECK(mip_extent({.width = 300, .height = 20, .depth = 4}, 3) == Extent3D{.width = 37, .height = 2, .depth = 1});
     CHECK(mip_extent({.width = 300, .height = 20, .depth = 4}, 8) == Extent3D{.width = 1, .height = 1, .depth = 1});
     CHECK(mip_extent({.width = 300, .height = 20, .depth = 4}, 40) == Extent3D{.width = 1, .height = 1, .depth = 1});
+}
+
+// Faces are ordinary right-handed cameras; the GPU tests build on this.
+TEST_CASE("Cube face cameras look along their names and are right-handed") {
+    using Vector = std::array<float, 3>;
+    const std::array<Vector, 6> forward{{{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, -1}, {0, 0, 1}}};
+    for (const CubeFace face : k_cube_faces) {
+        const CubeFaceAxes axes = cube_face_axes(face);
+        CHECK(axes.forward == forward[cube_face_layer(face)]);
+        const Vector& f = axes.forward;
+        const Vector& u = axes.up;
+        const Vector forward_cross_up{f[1] * u[2] - f[2] * u[1], f[2] * u[0] - f[0] * u[2], f[0] * u[1] - f[1] * u[0]};
+        CHECK(axes.right == forward_cross_up);
+    }
 }
 
 TEST_CASE("Format names") {

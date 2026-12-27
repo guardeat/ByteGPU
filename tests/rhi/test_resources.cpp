@@ -133,6 +133,17 @@ TEST_CASE_FIXTURE(DeviceFixture, "Invalid texture descriptions are rejected") {
             d.format = Format::D32Float;
             d.usage = TextureUsage::ColorAttachment;
         }),
+        with([](rhi::TextureDesc& d) { d.dimension = rhi::TextureDimension::TextureCube; }), // cube with one layer
+        with([](rhi::TextureDesc& d) {                                                       // not square
+            d.dimension = rhi::TextureDimension::TextureCube;
+            d.array_layers = 6;
+            d.extent.width = 4;
+        }),
+        with([](rhi::TextureDesc& d) { // storage cube
+            d.dimension = rhi::TextureDimension::TextureCube;
+            d.array_layers = 6;
+            d.usage = TextureUsage::Storage;
+        }),
         with([](rhi::TextureDesc& d) { // 3D attachment
             d.dimension = rhi::TextureDimension::Texture3D;
             d.usage = TextureUsage::ColorAttachment;

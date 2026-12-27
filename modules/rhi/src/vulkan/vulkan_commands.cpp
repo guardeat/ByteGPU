@@ -364,7 +364,7 @@ void CommandList::generate_mips(TextureHandle texture) {
     const vulkan::TextureRecord& record = device_->resources.textures.get(texture);
     const TextureInfo& info = record.info;
     BYTEE_ASSERT(info.can_generate_mips,
-                 "generate_mips: texture '{}' ({}) must be 2D, with CopyDst usage and a filterable format",
+                 "generate_mips: texture '{}' ({}) must be 2D or cube, with CopyDst usage and a filterable format",
                  info.debug_name, to_string(info.format));
     if (info.mip_levels == 1) {
         return;

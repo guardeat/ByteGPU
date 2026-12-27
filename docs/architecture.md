@@ -179,8 +179,14 @@ const rhi::TextureInfo& info = device->info(view);          // data lives in the
   types are declared at namespace scope (`detail::InstanceImpl`, `detail::DeviceImpl`) so public headers can name them.
 - Buffers: `MemoryLocation::Device | Upload | Readback`; every buffer has a GPU address (`info.device_address`);
   Upload/Readback buffers are persistently mapped and accessed with `Device::write()` / `read()`.
-- Textures: 2D (with array layers) and 3D, explicit mip count; a default image view (only for usages that need one); format/usage support is checked
+- Textures: 2D (with array layers), cube and 3D, explicit mip count; a default image view (only for usages that need one); format/usage support is checked
   against the GPU (`NotSupported`); invalid descriptions return `InvalidArgument`.
+- **Cube textures** (`TextureDimension::TextureCube`) are square 2D textures with exactly 6 layers, so attachments,
+  uploads, barriers and `generate_mips()` treat a face as a layer. Layer order: `CubeFace` Right (+X), Left (-X), Up
+  (+Y), Down (-Y), Forward (-Z), Backward (+Z), the usual order of cube map files. Every face holds the image a normal
+  right-handed camera sees (`cube_face_axes()`, 90 degrees, square): nothing is mirrored and front faces keep their
+  winding. Vulkan's own cube lookup is left-handed; `bytee_sample_cube*` convert the direction (z is negated), so
+  shaders must sample cubes through them. No storage usage: render into the faces instead.
 - Pool capacities come from `DeviceDesc::capacities`; a full pool returns `ErrorCode::LimitExceeded`.
 
 ## 6. Lifetime: CPU ownership vs. GPU lifetime
@@ -221,7 +227,7 @@ list is a programmer error.
   with). UV (0, 0) is the top-left texel (row 0 of the data). Storage textures: `bytee_image_load_2d` /
   `bytee_image_store_2d` (declared without a format qualifier, so the texture's own format applies), accessed in the
   `ShaderWrite` state. Shadow maps: `bytee_sample_2d_shadow` / `bytee_sample_2d_array_shadow` (one
-  layer, mip 0) with a comparison sampler.
+  layer, mip 0) with a comparison sampler. Cubes: `bytee_sample_cube` / `_lod` / `_shadow` take a world direction.
 - The sets are bound once per command list (graphics and compute) and stay bound: one global pipeline layout
   (3 sets + 128 bytes of push constants) → no descriptor management in the RHI.
 

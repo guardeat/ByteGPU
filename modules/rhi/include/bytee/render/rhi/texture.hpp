@@ -21,7 +21,8 @@ enum class TextureUsage : uint32_t {
 BYTEE_ENABLE_FLAGS(TextureUsage)
 
 enum class TextureDimension : uint8_t {
-    Texture2D, // with optional array layers
+    Texture2D,   // with optional array layers
+    TextureCube, // square, 6 layers: one per CubeFace
     Texture3D,
 };
 
@@ -29,7 +30,7 @@ struct TextureDesc {
     TextureDimension dimension = TextureDimension::Texture2D;
     core::Extent3D extent;
     uint32_t mip_levels = 1;
-    uint32_t array_layers = 1; // 2D only
+    uint32_t array_layers = 1; // cube: k_cube_face_count; 3D: 1
     Format format = Format::Undefined;
     core::Flags<TextureUsage> usage;
     std::string_view debug_name;
@@ -42,8 +43,8 @@ struct TextureInfo {
     uint32_t array_layers = 1;
     Format format = Format::Undefined;
     core::Flags<TextureUsage> usage;
-    // CommandList::generate_mips(): 2D textures with CopyDst usage in a format this GPU can filter (on common desktop
-    // GPUs every color format but integers; never depth).
+    // CommandList::generate_mips(): 2D and cube textures with CopyDst usage in a format this GPU can filter (on common
+    // desktop GPUs every color format but integers; never depth).
     bool can_generate_mips = false;
     std::string debug_name;
 };

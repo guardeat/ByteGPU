@@ -62,7 +62,8 @@ today's behaviour. Lighting itself (IBL, materials) belongs in a layer above Byt
 - [x] **Step 23 — Cascaded shadow maps sample.** 4 cascades in one array texture, stable edges, soft filtering; headless
   image test.
 - [x] **Step 24 — Mip generation.** `generate_mips()`: mip 0 enters in `CopyDst`, every level leaves in it.
-- [ ] **Step 25 — Cubemaps.** `TextureCube` and shader functions. Test by direction (the Y flip can swap faces).
+- [x] **Step 25 — Cubemaps.** `TextureCube` and shader functions. Faces hold what a normal right-handed camera sees; the
+  shader functions hide Vulkan's mirrored lookup. Tested by direction.
 
 ## Backlog
 - Null backend for GPU-less unit tests of RHI logic

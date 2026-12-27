@@ -4,6 +4,7 @@
 #include "vulkan/vulkan_device.hpp"
 
 #include <bytee/core/assert.hpp>
+#include <bytee/render/rhi/cube.hpp>
 
 #include <array>
 #include <cstring>
@@ -75,6 +76,21 @@ core::Result<void> validate(const TextureDesc& desc, const VkPhysicalDeviceLimit
                 core::ErrorCode::InvalidArgument,
                 "texture '{}': {}x{} with {} layers exceeds the device limits ({} pixels, {} layers)", name,
                 extent.width, extent.height, desc.array_layers, limits.maxImageDimension2D, limits.maxImageArrayLayers);
+        }
+    } else if (desc.dimension == TextureDimension::TextureCube) {
+        if (extent.width != extent.height || extent.depth != 1 || desc.array_layers != k_cube_face_count) {
+            return core::make_error(core::ErrorCode::InvalidArgument,
+                                    "texture '{}': cube textures are square with {} layers, not {}x{}x{} with {}", name,
+                                    k_cube_face_count, extent.width, extent.height, extent.depth, desc.array_layers);
+        }
+        if (extent.width > limits.maxImageDimensionCube) {
+            return core::make_error(core::ErrorCode::InvalidArgument,
+                                    "texture '{}': cube faces of {} pixels exceed the device limit of {}", name,
+                                    extent.width, limits.maxImageDimensionCube);
+        }
+        if (desc.usage.has(TextureUsage::Storage)) {
+            return core::make_error(core::ErrorCode::InvalidArgument,
+                                    "texture '{}': cube textures cannot be storage textures", name);
         }
     } else {
         if (desc.array_layers != 1) {
@@ -351,7 +367,8 @@ core::Result<Texture> Device::create_texture(const TextureDesc& desc) {
     }
 
     const bool is_3d = desc.dimension == TextureDimension::Texture3D;
-    // 2D only: MoltenVK blits 3D textures without filtering over depth.
+    const bool is_cube = desc.dimension == TextureDimension::TextureCube;
+    // Not 3D: MoltenVK blits 3D textures without filtering over depth.
     constexpr VkFormatFeatureFlags k_mip_generation = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT |
                                                       VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
     const bool can_generate_mips = !is_3d && desc.usage.has(TextureUsage::CopyDst) && !is_depth_format(desc.format) &&
@@ -363,6 +380,7 @@ core::Result<Texture> Device::create_texture(const TextureDesc& desc) {
 
     const VkImageCreateInfo image_info{
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        .flags = is_cube ? VkImageCreateFlags{VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT} : VkImageCreateFlags{0},
         .imageType = is_3d ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D,
         .format = format,
         .extent = {.width = desc.extent.width, .height = desc.extent.height, .depth = desc.extent.depth},
@@ -387,6 +405,7 @@ core::Result<Texture> Device::create_texture(const TextureDesc& desc) {
         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
         .image = record.image,
         .viewType = is_3d                   ? VK_IMAGE_VIEW_TYPE_3D
+                    : is_cube               ? VK_IMAGE_VIEW_TYPE_CUBE
                     : desc.array_layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY
                                             : VK_IMAGE_VIEW_TYPE_2D,
         .format = format,

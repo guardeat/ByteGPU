@@ -407,7 +407,7 @@ core::Result<Texture> Device::create_texture(const TextureDesc& desc) {
         VkImageFormatProperties limits{};
         const VkResult result = vkGetPhysicalDeviceImageFormatProperties(impl.physical_device, format, VK_IMAGE_TYPE_2D,
                                                                          VK_IMAGE_TILING_OPTIMAL, usage, 0, &limits);
-        if (result != VK_SUCCESS || (limits.sampleCounts & samples) == 0) {
+        if (result != VK_SUCCESS || (limits.sampleCounts & static_cast<VkSampleCountFlags>(samples)) == 0) {
             return core::make_error(core::ErrorCode::NotSupported,
                                     "texture '{}': this GPU cannot use format {} with {} samples", name,
                                     to_string(desc.format), desc.sample_count);

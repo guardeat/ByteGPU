@@ -10,6 +10,9 @@
 # Stage from the extension (.vert, .frag, .comp). Debug builds embed debug info (-g). Engine shader headers are on the
 # include path (`#include "bytee/bindless.glsl"`); includes are tracked through glslang depfiles, so editing an included
 # file recompiles its users.
+#
+# Projects that use ByteGPU can call it too: source paths are relative to the calling CMakeLists.txt, ByteGPU's own files
+# are found from here.
 
 find_program(BYTEE_GLSLANG_VALIDATOR glslangValidator HINTS "$ENV{VULKAN_SDK}/bin" "$ENV{VULKAN_SDK}/Bin")
 
@@ -22,6 +25,8 @@ function(bytee_add_shaders target)
         message(FATAL_ERROR "glslangValidator not found (install the Vulkan SDK, or glslang via Homebrew on macOS)")
     endif()
 
+    set(bytegpu_dir "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/..")
+    set(embed_script "${bytegpu_dir}/cmake/bytee_embed_spirv.cmake")
     set(output_dir "${CMAKE_CURRENT_BINARY_DIR}/${target}_shaders")
     foreach(source IN LISTS arg_SOURCES)
         get_filename_component(source_path "${source}" ABSOLUTE)
@@ -36,7 +41,7 @@ function(bytee_add_shaders target)
             OUTPUT "${spirv}"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${output_dir}"
             COMMAND "${BYTEE_GLSLANG_VALIDATOR}" -V --target-env vulkan1.3 --quiet $<$<CONFIG:Debug>:-g>
-                    "-I${PROJECT_SOURCE_DIR}/shaders"
+                    "-I${bytegpu_dir}/shaders"
                     --depfile "${depfile}" -o "${spirv}" "${source_path}"
             DEPENDS "${source_path}"
             DEPFILE "${depfile}"
@@ -48,8 +53,8 @@ function(bytee_add_shaders target)
             OUTPUT "${header}"
             COMMAND "${CMAKE_COMMAND}" -DINPUT=${spirv} -DOUTPUT=${header} -DNAME=${variable_name}
                     -DNAMESPACE=${arg_NAMESPACE}
-                    -P "${PROJECT_SOURCE_DIR}/cmake/bytee_embed_spirv.cmake"
-            DEPENDS "${spirv}" "${PROJECT_SOURCE_DIR}/cmake/bytee_embed_spirv.cmake"
+                    -P "${embed_script}"
+            DEPENDS "${spirv}" "${embed_script}"
             COMMENT "Embedding shader ${file_name}"
             VERBATIM
         )

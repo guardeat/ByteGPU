@@ -13,8 +13,8 @@
 #include "shadow_renderer.hpp"
 
 #include <bytee/core/log.hpp>
-#include <bytee/render/graph/render_graph.hpp>
-#include <bytee/render/rhi/instance_factory.hpp>
+#include <bytee/gpu/graph/render_graph.hpp>
+#include <bytee/gpu/instance_factory.hpp>
 
 #include <algorithm>
 #include <array>
@@ -30,8 +30,7 @@
 #include <vector>
 
 namespace core = bytee::core;
-namespace render = bytee::render;
-namespace rhi = bytee::render::rhi;
+namespace gpu = bytee::gpu;
 using bytee::samples::FpsCamera;
 using bytee::samples::ImGuiPass;
 using bytee::samples::SampleWindow;
@@ -91,16 +90,16 @@ void build_panel(Settings& settings, bool cursor_captured) {
     ImGui::End();
 }
 
-core::Result<void> render_frame(rhi::Device& device, rhi::Swapchain& swapchain, render::RenderGraph& graph,
+core::Result<void> render_frame(gpu::Device& device, gpu::Swapchain& swapchain, gpu::graph::RenderGraph& graph,
                                 ShadowRenderer& renderer, ImGuiPass& panel, const ShadowFrame& settings,
-                                rhi::SwapchainFrame frame) {
+                                gpu::SwapchainFrame frame) {
     graph.reset();
-    const render::TextureRef backbuffer = graph.import_texture(
-        "backbuffer", frame.texture, {.before = rhi::ResourceState::Undefined, .after = rhi::ResourceState::Present});
+    const gpu::graph::TextureRef backbuffer = graph.import_texture(
+        "backbuffer", frame.texture, {.before = gpu::ResourceState::Undefined, .after = gpu::ResourceState::Present});
     BYTEE_TRY(renderer.add_passes(graph, backbuffer, settings));
     panel.set_target(backbuffer);
     graph.add_pass("Panel", panel);
-    core::Result<rhi::CommandList> commands = graph.record();
+    core::Result<gpu::CommandList> commands = graph.record();
     if (!commands) {
         return std::move(commands).error();
     }
@@ -108,37 +107,37 @@ core::Result<void> render_frame(rhi::Device& device, rhi::Swapchain& swapchain, 
     return {};
 }
 
-core::Result<void> save_screenshot(rhi::Device& device, const std::string& path) {
+core::Result<void> save_screenshot(gpu::Device& device, const std::string& path) {
     constexpr core::Extent2D k_size{.width = 1280, .height = 720};
-    constexpr rhi::Format k_format = rhi::Format::RGBA8Srgb;
+    constexpr gpu::Format k_format = gpu::Format::RGBA8Srgb;
     core::Result<ShadowRenderer> renderer =
         bytee::samples::create_shadow_renderer(device, k_format, 1, bytee::samples::make_box_scene());
     if (!renderer) {
         return std::move(renderer).error();
     }
-    core::Result<rhi::Texture> target =
+    core::Result<gpu::Texture> target =
         device.create_texture({.extent = {.width = k_size.width, .height = k_size.height},
                                .format = k_format,
-                               .usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::CopySrc,
+                               .usage = gpu::TextureUsage::ColorAttachment | gpu::TextureUsage::CopySrc,
                                .debug_name = "screenshot"});
     if (!target) {
         return std::move(target).error();
     }
-    render::RenderGraph graph{device};
-    const render::TextureRef ref = graph.import_texture(
-        "screenshot", *target, {.before = rhi::ResourceState::Undefined, .after = rhi::ResourceState::CopySrc});
+    gpu::graph::RenderGraph graph{device};
+    const gpu::graph::TextureRef ref = graph.import_texture(
+        "screenshot", *target, {.before = gpu::ResourceState::Undefined, .after = gpu::ResourceState::CopySrc});
     BYTEE_TRY(renderer->add_passes(graph, ref, Settings{}.frame_for(FpsCamera{}, k_size)));
     BYTEE_TRY(graph.execute());
     std::vector<std::byte> pixels(std::size_t{k_size.width} * k_size.height * 4);
-    BYTEE_TRY(device.download(*target, pixels, {.before = rhi::ResourceState::CopySrc}));
+    BYTEE_TRY(device.download(*target, pixels, {.before = gpu::ResourceState::CopySrc}));
     if (!bytee::samples::write_ppm(path, k_size.width, k_size.height, pixels)) {
         return core::make_error(core::ErrorCode::InvalidArgument, "cannot write '{}'", path);
     }
     return {};
 }
 
-core::Result<uint64_t> run_window(rhi::Device& device, const SampleWindow& window, std::optional<uint64_t> max_frames) {
-    core::Result<rhi::Swapchain> swapchain = device.create_swapchain(
+core::Result<uint64_t> run_window(gpu::Device& device, const SampleWindow& window, std::optional<uint64_t> max_frames) {
+    core::Result<gpu::Swapchain> swapchain = device.create_swapchain(
         {.window = window.native(), .extent = window.framebuffer_extent(), .frames_in_flight = k_frames_in_flight});
     if (!swapchain) {
         return std::move(swapchain).error();
@@ -153,7 +152,7 @@ core::Result<uint64_t> run_window(rhi::Device& device, const SampleWindow& windo
     if (!panel) {
         return std::move(panel).error();
     }
-    render::RenderGraph graph{device};
+    gpu::graph::RenderGraph graph{device};
     FpsCamera camera;
     bytee::samples::FpsControls controls;
     Settings settings;
@@ -176,7 +175,7 @@ core::Result<uint64_t> run_window(rhi::Device& device, const SampleWindow& windo
         }
 
         swapchain->resize(window.framebuffer_extent()); // no-op unless the size changed
-        core::Result<rhi::SwapchainFrame> frame = swapchain->acquire();
+        core::Result<gpu::SwapchainFrame> frame = swapchain->acquire();
         if (!frame) {
             return std::move(frame).error();
         }
@@ -206,21 +205,21 @@ int main(int argc, char** argv) {
     SampleWindow window; // stays empty for a screenshot
     if (!screenshot) {
         core::Result<SampleWindow> created =
-            bytee::samples::create_sample_window("ByteRender — 06_shadows", {.width = 1280, .height = 720});
+            bytee::samples::create_sample_window("ByteGPU — 06_shadows", {.width = 1280, .height = 720});
         if (!created) {
             logger.error("{}", created.error().message());
             return 1;
         }
         window = std::move(*created);
     }
-    const rhi::InstanceFactory factory{logger};
-    core::Result<rhi::Instance> instance =
+    const gpu::InstanceFactory factory{logger};
+    core::Result<gpu::Instance> instance =
         factory.create_instance({.app_name = "06_shadows", .enable_validation = true});
     if (!instance) {
         logger.error("cannot create an instance: {}", instance.error().message());
         return 1;
     }
-    core::Result<rhi::Device> device = instance->create_device({.debug_name = "Shadows Device"});
+    core::Result<gpu::Device> device = instance->create_device({.debug_name = "Shadows Device"});
     if (!device) {
         logger.error("cannot create a device: {}", device.error().message());
         return 1;

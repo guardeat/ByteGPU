@@ -1,4 +1,4 @@
-// Windows: ByteRender presents to the window's HWND (VK_KHR_win32_surface).
+// Windows: ByteGPU presents to the window's HWND (VK_KHR_win32_surface).
 
 #include "sample_window.hpp"
 
@@ -9,9 +9,9 @@
 
 namespace bytee::samples {
 
-render::rhi::NativeWindow make_native_window(GLFWwindow* window) {
-    return render::rhi::NativeWindow{
-        .platform = render::rhi::NativeWindow::Platform::Win32,
+gpu::NativeWindow make_native_window(GLFWwindow* window) {
+    return gpu::NativeWindow{
+        .platform = gpu::NativeWindow::Platform::Win32,
         .display = GetModuleHandleW(nullptr),
         .handle = glfwGetWin32Window(window),
     };

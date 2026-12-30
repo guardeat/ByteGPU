@@ -13,16 +13,16 @@ add_executable(bytee_tests
     core/test_result.cpp
     core/test_types.cpp
     core/test_version.cpp
-    rhi/test_format.cpp
-    rhi/test_image_support.cpp
-    rhi/test_live_object_tracker.cpp
-    rhi/test_retire_list.cpp
+    gpu/test_format.cpp
+    gpu/test_image_support.cpp
+    gpu/test_live_object_tracker.cpp
+    gpu/test_retire_list.cpp
 )
 target_include_directories(bytee_tests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}"
-    "${PROJECT_SOURCE_DIR}/modules/rhi/src" # backend-agnostic internals (header-only)
+    "${PROJECT_SOURCE_DIR}/modules/gpu/src" # backend-agnostic internals (header-only)
 )
-target_link_libraries(bytee_tests PRIVATE bytee::rhi bytee_doctest) # rhi: header-only checks (formats); no GPU use
+target_link_libraries(bytee_tests PRIVATE bytee::gpu bytee_doctest) # rhi: header-only checks (formats); no GPU use
 target_compile_definitions(bytee_tests PRIVATE
     BYTEE_EXPECTED_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
     BYTEE_EXPECTED_VERSION_MINOR=${PROJECT_VERSION_MINOR}
@@ -35,18 +35,18 @@ add_test(NAME bytee_tests COMMAND bytee_tests)
 add_executable(bytee_gpu_tests
     main.cpp
     graph/test_render_graph.cpp
-    rhi/test_bindless.cpp
-    rhi/test_commands.cpp
-    rhi/test_compute.cpp
-    rhi/test_cube.cpp
-    rhi/test_device.cpp
-    rhi/test_graphics.cpp
-    rhi/test_instance.cpp
-    rhi/test_mips.cpp
-    rhi/test_rendering.cpp
-    rhi/test_resources.cpp
-    rhi/test_swapchain.cpp
-    rhi/test_sync.cpp
+    gpu/test_bindless.cpp
+    gpu/test_commands.cpp
+    gpu/test_compute.cpp
+    gpu/test_cube.cpp
+    gpu/test_device.cpp
+    gpu/test_graphics.cpp
+    gpu/test_instance.cpp
+    gpu/test_mips.cpp
+    gpu/test_rendering.cpp
+    gpu/test_resources.cpp
+    gpu/test_swapchain.cpp
+    gpu/test_sync.cpp
 )
 target_include_directories(bytee_gpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 bytee_add_shaders(bytee_gpu_tests SOURCES
@@ -63,7 +63,7 @@ bytee_add_shaders(bytee_gpu_tests SOURCES
     shaders/textured.frag
     shaders/triangle.vert
 )
-target_link_libraries(bytee_gpu_tests PRIVATE bytee::render_graph bytee_doctest)
+target_link_libraries(bytee_gpu_tests PRIVATE bytee::gpu_graph bytee_doctest)
 bytee_configure_target(bytee_gpu_tests)
 add_test(NAME bytee_gpu_tests COMMAND bytee_gpu_tests)
 set_tests_properties(bytee_gpu_tests PROPERTIES LABELS gpu)
@@ -84,16 +84,16 @@ if(BYTEE_BUILD_SAMPLES)
 endif()
 
 # White-box backend tests: use backend internals, so only for static Vulkan builds (shared builds hide them).
-if(NOT BYTEE_BUILD_SHARED AND BYTEE_RHI_BACKEND STREQUAL "Vulkan")
+if(NOT BYTEE_BUILD_SHARED AND BYTEE_GPU_BACKEND STREQUAL "Vulkan")
     add_executable(bytee_vulkan_tests
         main.cpp
         vulkan/test_vulkan_common.cpp
     )
     target_include_directories(bytee_vulkan_tests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}"
-        "${PROJECT_SOURCE_DIR}/modules/rhi/src"
+        "${PROJECT_SOURCE_DIR}/modules/gpu/src"
     )
-    target_link_libraries(bytee_vulkan_tests PRIVATE bytee::rhi bytee_vulkan_dependencies bytee_doctest)
+    target_link_libraries(bytee_vulkan_tests PRIVATE bytee::gpu bytee_vulkan_dependencies bytee_doctest)
     bytee_configure_target(bytee_vulkan_tests)
     add_test(NAME bytee_vulkan_tests COMMAND bytee_vulkan_tests)
 
@@ -106,9 +106,9 @@ if(NOT BYTEE_BUILD_SHARED AND BYTEE_RHI_BACKEND STREQUAL "Vulkan")
     )
     target_include_directories(bytee_vulkan_gpu_tests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}"
-        "${PROJECT_SOURCE_DIR}/modules/rhi/src"
+        "${PROJECT_SOURCE_DIR}/modules/gpu/src"
     )
-    target_link_libraries(bytee_vulkan_gpu_tests PRIVATE bytee::rhi bytee_vulkan_dependencies bytee_doctest)
+    target_link_libraries(bytee_vulkan_gpu_tests PRIVATE bytee::gpu bytee_vulkan_dependencies bytee_doctest)
     bytee_add_shaders(bytee_vulkan_gpu_tests SOURCES shaders/color.frag shaders/triangle.vert)
     bytee_configure_target(bytee_vulkan_gpu_tests)
     add_test(NAME bytee_vulkan_gpu_tests COMMAND bytee_vulkan_gpu_tests)
@@ -135,28 +135,28 @@ bytee_add_death_test(bytee_pool_stale_handle death/pool_stale_handle.cpp bytee::
 
 # Misuse of the RHI (e.g. a parent destroyed before its child): needs a GPU, and asserts compiled into the library (not just the test).
 if(BYTEE_ASSERTS STREQUAL "ON" OR (BYTEE_ASSERTS STREQUAL "AUTO" AND CMAKE_BUILD_TYPE STREQUAL "Debug"))
-    bytee_add_death_test(bytee_device_outlives_instance death/device_outlives_instance.cpp bytee::rhi
+    bytee_add_death_test(bytee_device_outlives_instance death/device_outlives_instance.cpp bytee::gpu
         "Instance destroyed while Device 'Leaky Device' is still alive.*every Device must be destroyed before its Instance")
     set_tests_properties(bytee_device_outlives_instance PROPERTIES LABELS gpu)
-    bytee_add_death_test(bytee_texture_outlives_device death/texture_outlives_device.cpp bytee::rhi
+    bytee_add_death_test(bytee_texture_outlives_device death/texture_outlives_device.cpp bytee::gpu
         "Device 'Leaky Device' destroyed while Texture 'leaked' is still alive.*every resource must be destroyed before its Device")
     set_tests_properties(bytee_texture_outlives_device PROPERTIES LABELS gpu)
-    bytee_add_death_test(bytee_command_list_outlives_device death/command_list_outlives_device.cpp bytee::rhi
+    bytee_add_death_test(bytee_command_list_outlives_device death/command_list_outlives_device.cpp bytee::gpu
         "Device 'Busy Device' destroyed while 1 CommandList[(]s[)] are alive.*every CommandList must be submitted")
     set_tests_properties(bytee_command_list_outlives_device PROPERTIES LABELS gpu)
-    bytee_add_death_test(bytee_dispatch_without_pipeline death/dispatch_without_pipeline.cpp bytee::rhi
+    bytee_add_death_test(bytee_dispatch_without_pipeline death/dispatch_without_pipeline.cpp bytee::gpu
         "condition: context_->compute_pipeline_bound.*dispatch needs a compute pipeline")
     set_tests_properties(bytee_dispatch_without_pipeline PROPERTIES LABELS gpu)
-    bytee_add_death_test(bytee_attachment_layer_out_of_range death/attachment_layer_out_of_range.cpp bytee::rhi
+    bytee_add_death_test(bytee_attachment_layer_out_of_range death/attachment_layer_out_of_range.cpp bytee::gpu
         "attachment 'layers': mip 0 / layer 2 does not exist [(]1 mips, 2 layers[)]")
     set_tests_properties(bytee_attachment_layer_out_of_range PROPERTIES LABELS gpu)
-    bytee_add_death_test(bytee_generate_mips_unsupported death/generate_mips_unsupported.cpp bytee::rhi
+    bytee_add_death_test(bytee_generate_mips_unsupported death/generate_mips_unsupported.cpp bytee::gpu
         "generate_mips: texture 'integers' [(]R32Uint[)] must be 2D or cube, with CopyDst usage and a filterable format")
     set_tests_properties(bytee_generate_mips_unsupported PROPERTIES LABELS gpu)
-    bytee_add_death_test(bytee_graph_resource_used_twice death/graph_resource_used_twice.cpp bytee::render_graph
+    bytee_add_death_test(bytee_graph_resource_used_twice death/graph_resource_used_twice.cpp bytee::gpu_graph
         "pass 'Read and write': resource 0 is used more than once")
     set_tests_properties(bytee_graph_resource_used_twice PROPERTIES LABELS gpu)
-    bytee_add_death_test(bytee_submit_with_open_label death/submit_with_open_label.cpp bytee::rhi
+    bytee_add_death_test(bytee_submit_with_open_label death/submit_with_open_label.cpp bytee::gpu
         "submitting a CommandList with 1 open debug label[(]s[)]")
     set_tests_properties(bytee_submit_with_open_label PROPERTIES LABELS gpu)
 endif()

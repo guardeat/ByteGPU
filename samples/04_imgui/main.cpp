@@ -1,4 +1,4 @@
-// Debug UI with Dear ImGui, rendered by ByteRender: the triangle plus a window with frame statistics, a background
+// Debug UI with Dear ImGui, rendered by ByteGPU: the triangle plus a window with frame statistics, a background
 // color picker and the render graph of the previous frame (passes, culling, Graphviz dump to the clipboard).
 //   04_imgui [--frames N]   (exit after N frames, e.g. for automated runs)
 
@@ -9,8 +9,8 @@
 #include "triangle_pass.hpp"
 
 #include <bytee/core/log.hpp>
-#include <bytee/render/graph/render_graph.hpp>
-#include <bytee/render/rhi/instance_factory.hpp>
+#include <bytee/gpu/graph/render_graph.hpp>
+#include <bytee/gpu/instance_factory.hpp>
 
 #include <cstdint>
 #include <imgui.h>
@@ -20,8 +20,7 @@
 #include <utility>
 
 namespace core = bytee::core;
-namespace render = bytee::render;
-namespace rhi = bytee::render::rhi;
+namespace gpu = bytee::gpu;
 using bytee::samples::ImGuiPass;
 using bytee::samples::ImGuiSession;
 using bytee::samples::TrianglePass;
@@ -31,25 +30,25 @@ namespace {
 constexpr uint32_t k_frames_in_flight = 2;
 
 struct UiState {
-    rhi::ClearColor background{0.02f, 0.02f, 0.03f, 1.0f};
+    gpu::ClearColor background{0.02f, 0.02f, 0.03f, 1.0f};
     bool show_demo = false;
 };
 
 // The debug window. `graph` still describes the previous frame (it is rebuilt after the UI).
-void build_ui(UiState& state, const rhi::Device& device, const rhi::Swapchain& swapchain,
-              const render::RenderGraph& graph) {
+void build_ui(UiState& state, const gpu::Device& device, const gpu::Swapchain& swapchain,
+              const gpu::graph::RenderGraph& graph) {
     const ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos({16, 16}, ImGuiCond_FirstUseEver);
-    ImGui::Begin("ByteRender");
+    ImGui::Begin("ByteGPU");
     ImGui::Text("%s", device.adapter().name.c_str());
     ImGui::Text("%ux%u %s", swapchain.extent().width, swapchain.extent().height,
-                std::string{rhi::to_string(swapchain.format())}.c_str());
+                std::string{gpu::to_string(swapchain.format())}.c_str());
     ImGui::Text("%.2f ms (%.0f FPS)", static_cast<double>(1000.0f / io.Framerate), static_cast<double>(io.Framerate));
     ImGui::ColorEdit3("Background", &state.background.r);
 
     ImGui::SeparatorText("Render graph (previous frame)");
     for (uint32_t i = 0; i < graph.pass_count(); ++i) {
-        const render::PassView pass = graph.pass(i);
+        const gpu::graph::PassView pass = graph.pass(i);
         ImGui::BulletText("%s%s (%zu barriers)", std::string{pass.name}.c_str(), pass.culled ? " - culled" : "",
                           pass.barriers.size());
     }
@@ -65,16 +64,16 @@ void build_ui(UiState& state, const rhi::Device& device, const rhi::Swapchain& s
     }
 }
 
-core::Result<void> render_frame(rhi::Device& device, rhi::Swapchain& swapchain, render::RenderGraph& graph,
-                                TrianglePass& triangle, ImGuiPass& imgui, rhi::SwapchainFrame frame) {
+core::Result<void> render_frame(gpu::Device& device, gpu::Swapchain& swapchain, gpu::graph::RenderGraph& graph,
+                                TrianglePass& triangle, ImGuiPass& imgui, gpu::SwapchainFrame frame) {
     graph.reset();
-    const render::TextureRef backbuffer = graph.import_texture(
-        "backbuffer", frame.texture, {.before = rhi::ResourceState::Undefined, .after = rhi::ResourceState::Present});
+    const gpu::graph::TextureRef backbuffer = graph.import_texture(
+        "backbuffer", frame.texture, {.before = gpu::ResourceState::Undefined, .after = gpu::ResourceState::Present});
     triangle.set_target(backbuffer);
     graph.add_pass("Triangle", triangle);
     imgui.set_target(backbuffer);
     graph.add_pass("ImGui", imgui);
-    core::Result<rhi::CommandList> commands = graph.record();
+    core::Result<gpu::CommandList> commands = graph.record();
     if (!commands) {
         return std::move(commands).error();
     }
@@ -90,23 +89,23 @@ int main(int argc, char** argv) {
     const std::optional<uint64_t> max_frames = bytee::samples::frame_limit(argc, argv);
 
     core::Result<bytee::samples::SampleWindow> window =
-        bytee::samples::create_sample_window("ByteRender — 04_imgui", {.width = 1280, .height = 720});
+        bytee::samples::create_sample_window("ByteGPU — 04_imgui", {.width = 1280, .height = 720});
     if (!window) {
         logger.error("{}", window.error().message());
         return 1;
     }
-    const rhi::InstanceFactory factory{logger};
-    core::Result<rhi::Instance> instance = factory.create_instance({.app_name = "04_imgui", .enable_validation = true});
+    const gpu::InstanceFactory factory{logger};
+    core::Result<gpu::Instance> instance = factory.create_instance({.app_name = "04_imgui", .enable_validation = true});
     if (!instance) {
         logger.error("cannot create an instance: {}", instance.error().message());
         return 1;
     }
-    core::Result<rhi::Device> device = instance->create_device({.debug_name = "ImGui Device"});
+    core::Result<gpu::Device> device = instance->create_device({.debug_name = "ImGui Device"});
     if (!device) {
         logger.error("cannot create a device: {}", device.error().message());
         return 1;
     }
-    core::Result<rhi::Swapchain> swapchain = device->create_swapchain(
+    core::Result<gpu::Swapchain> swapchain = device->create_swapchain(
         {.window = window->native(), .extent = window->framebuffer_extent(), .frames_in_flight = k_frames_in_flight});
     if (!swapchain) {
         logger.error("cannot create a swapchain: {}", swapchain.error().message());
@@ -120,16 +119,16 @@ int main(int argc, char** argv) {
         logger.error("cannot create the passes: {}", (!triangle ? triangle.error() : imgui.error()).message());
         return 1;
     }
-    render::RenderGraph graph{*device};
+    gpu::graph::RenderGraph graph{*device};
     UiState ui;
     logger.info("rendering on {} at {}x{} ({})", device->adapter().name, swapchain->extent().width,
-                swapchain->extent().height, rhi::to_string(swapchain->format()));
+                swapchain->extent().height, gpu::to_string(swapchain->format()));
 
     uint64_t frames = 0;
     while (!window->should_close() && (!max_frames || frames < *max_frames)) {
         window->poll_events();
         swapchain->resize(window->framebuffer_extent()); // no-op unless the size changed
-        core::Result<rhi::SwapchainFrame> frame = swapchain->acquire();
+        core::Result<gpu::SwapchainFrame> frame = swapchain->acquire();
         if (!frame) {
             logger.error("acquire failed: {}", frame.error().message());
             return 1;

@@ -1,7 +1,7 @@
-# ByteRender — Project Rules
+# ByteGPU — Project Rules
 
-ByteRender is a generic, reusable, cross-platform rendering engine in C++23, consumed as a library by
-multiple projects. **Performance is a primary goal.**
+ByteGPU is a generic, reusable, cross-platform GPU library (RHI and render graph) in C++23, used by multiple
+projects. Meshes, materials, lights and cameras belong to ByteRender, the library above it. **Performance is a primary goal.**
 
 - Design: `docs/architecture.md`
 - Plan: `docs/roadmap.md`
@@ -25,10 +25,10 @@ multiple projects. **Performance is a primary goal.**
 - Code touching concurrency or object lifetimes is verified under ASan+UBSan and TSan before committing.
 
 ## Architecture rules (non-negotiable)
-1. Layering: `core` ← `render::rhi` ← `render::graph` ← user code. Lower layers never include higher ones.
+1. Layering: `core` ← `gpu` ← `gpu::graph` ← user code. Lower layers never include higher ones.
 2. **No backend types above the backend.** No `Vk*`, `<vulkan/vulkan.h>`, `volk.h` or VMA in any public header
    or in the render graph. Backend dependencies are linked `PRIVATE`.
-3. The RHI is API-agnostic; the backend is selected at **compile time** (`BYTEE_RHI_BACKEND`). No virtual
+3. The RHI is API-agnostic; the backend is selected at **compile time** (`BYTEE_GPU_BACKEND`). No virtual
    dispatch in the RHI.
 4. **No static classes, no singletons, no global mutable state.** Every engine object is an instance.
    Sole exception: process-wide Vulkan loader state owned by volk, hidden in the backend (architecture §10).
@@ -63,7 +63,7 @@ multiple projects. **Performance is a primary goal.**
 - Private members: trailing underscore — `impl_`, `entries_`. Public fields of plain structs: plain — `desc.extent`
 - Constants: `k_` prefix — `k_max_frames_in_flight`
 - Macros: `BYTEE_` prefix, `UPPER_SNAKE_CASE`
-- Namespaces (all lowercase): `bytee::core`, `bytee::render::rhi`, `bytee::render::graph`. Macros and code inside
+- Namespaces (all lowercase): `bytee::core`, `bytee::gpu`, `bytee::gpu::graph`. Macros and code inside
   namespace `std` (e.g. `std::hash` specializations) spell names fully qualified: `::bytee::...`.
 - Files: `snake_case.hpp` / `snake_case.cpp`, one main type per file. CMake modules: `snake_case.cmake`.
 - Formatting enforced by `.clang-format`. Warnings are errors in engine targets.

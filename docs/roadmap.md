@@ -1,4 +1,4 @@
-# ByteRender — Roadmap
+# ByteGPU — Roadmap
 
 One step per prompt. Each step: plan → implement → from-scratch build, tests, run (zero noise) → one commit.
 Rendering features are validated **headless first** (image tests), presentation comes after.
@@ -47,12 +47,12 @@ Rendering features are validated **headless first** (image tests), presentation 
   `asan` preset without `/RTC1` and incremental linking), platform-independent path checks in tests.
   CI: Linux (GCC 15) with every GPU test on lavapipe, also under ASan; Windows (MSVC) and macOS without the GPU tests.
   Open: windows on a real Linux desktop; anything that renders on Windows.
-- [ ] **Step 19 — Packaging.** `install()` + CMake package config: `find_package(ByteRender)` / FetchContent.
+- [ ] **Step 19 — Packaging.** `install()` + CMake package config: `find_package(ByteGPU)` / FetchContent.
 
 ## Phase 4 — Shadows and image-based lighting support (planned 2026-12-25, not started)
 Decisions: attachment views are created with the texture (one per mip and layer; no locks or allocation while
 recording); the graph tracks states per mip and layer; a pass still uses each texture once; new fields default to
-today's behaviour. Lighting itself (IBL, materials) belongs in a layer above ByteRender.
+today's behaviour. Lighting itself (IBL, materials) belongs in a layer above ByteGPU.
 - [x] **Step 20 — Attachments in any mip / layer (RHI).** `mip_level` and `array_layer` on color and depth attachments,
   one function for mip extents. Test: a different color in every mip and layer, neighbours untouched.
 - [x] **Step 21 — Subresources in the render graph.** State, culling and barriers per mip and layer; equal neighbours
@@ -64,13 +64,15 @@ today's behaviour. Lighting itself (IBL, materials) belongs in a layer above Byt
 - [x] **Step 24 — Mip generation.** `generate_mips()`: mip 0 enters in `CopyDst`, every level leaves in it.
 - [x] **Step 25 — Cubemaps.** `TextureCube` and shader functions. Faces hold what a normal right-handed camera sees; the
   shader functions hide Vulkan's mirrored lookup. Tested by direction.
+- [x] **Step 26 — ByteRender becomes ByteGPU.** The name goes to the layer above (meshes, materials, lights, cameras), a
+  separate library. `bytee::render::rhi` → `bytee::gpu`, `bytee::render` → `bytee::gpu::graph`; targets `bytee::gpu` and
+  `bytee::gpu_graph`; `BYTEE_RHI_BACKEND` → `BYTEE_GPU_BACKEND`. No change in behavior.
 
 ## Backlog
 - Null backend for GPU-less unit tests of RHI logic
 - Transient memory aliasing, async compute and transfer queues
 - Pipeline cache (persisted across runs) and asynchronous pipeline creation
 - Math library decision (own vs. glm)
-- Scene / mesh / material layer on top of the graph
 - Additional backends (Metal / D3D12)
 
 ## Open decisions

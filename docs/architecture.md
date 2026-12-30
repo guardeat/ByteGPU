@@ -1,9 +1,10 @@
-# ByteRender — Architecture
+# ByteGPU — Architecture
 
 Status: **agreed design, pre-implementation.** Change this document before changing a decision below.
 
 ## 1. Goals
-- Generic rendering library reused across multiple projects (games, tools, viewers).
+- Generic GPU library reused across multiple projects (games, tools, viewers). Meshes, materials, lights and cameras are
+  not its business: ByteRender, a separate library on top, has them.
 - **Performance first**: data-oriented resource storage, no virtual dispatch, no hot-path allocations.
 - Cross-platform: Windows, Linux, macOS. API-agnostic RHI; Vulkan is the first backend.
 - Modern explicit-API model (Vulkan 1.3 / D3D12 / Metal style).
@@ -16,9 +17,9 @@ Non-goals (v1): mobile, GPUs without descriptor indexing, runtime backend switch
 ```
  User projects
  ──────────────────────────────────────────────────────────────────────────────
- bytee::render::graph   passes, transient resources, automatic barriers       (knows only the RHI)
+ bytee::gpu::graph     passes, transient resources, automatic barriers       (knows only the RHI)
  ──────────────────────────────────────────────────────────────────────────────
- bytee::render::rhi     Instance, Device, CommandList, Swapchain   (objects)
+ bytee::gpu            Instance, Device, CommandList, Swapchain   (objects); "the RHI" in this document
                        Texture, Buffer, ... = core::Resource<Tag_, Deleter_>   (RAII owners)
                        TextureHandle, ...   = core::Handle<Tag_>               (8-byte views)
  ──────────────────────────────────────────────────────────────────────────────
@@ -32,7 +33,7 @@ Rule: nothing above the backend line sees a Vulkan type.
 ## 3. Repository layout
 
 ```
-ByteRender/
+ByteGPU/
 ├── CMakeLists.txt  CMakePresets.json  CLAUDE.md  README.md
 ├── .clang-format  .clang-tidy  .editorconfig  .gitignore
 ├── cmake/
@@ -45,13 +46,13 @@ ByteRender/
 │   ├── core/
 │   │   ├── include/bytee/core/           public headers
 │   │   └── src/
-│   ├── rhi/
-│   │   ├── include/bytee/render/rhi/     public, API-agnostic headers
+│   ├── gpu/
+│   │   ├── include/bytee/gpu/            public, API-agnostic headers
 │   │   └── src/
 │   │       ├── common/                  backend-agnostic internals
 │   │       └── vulkan/                  the only place that includes Vulkan / volk / VMA
-│   └── render_graph/
-│       ├── include/bytee/render/graph/
+│   └── graph/
+│       ├── include/bytee/gpu/graph/
 │       └── src/
 ├── shaders/         engine GLSL
 ├── samples/
@@ -62,7 +63,7 @@ ByteRender/
 │   ├── support/     capture log sink, GPU fixtures, image comparison
 │   ├── core/        unit tests (no GPU)
 │   ├── samples/     tests of code from samples/ (06_shadows)
-│   ├── rhi/         GPU tests through the public API, incl. headless image tests
+│   ├── gpu/         GPU tests through the public API, incl. headless image tests
 │   └── vulkan/      white-box backend tests (static builds only)
 └── tools/           helper scripts (e.g. macOS Homebrew Vulkan setup)
 ```
@@ -71,11 +72,11 @@ ByteRender/
 | Target (alias) | Links |
 |---|---|
 | `bytee::core` | — |
-| `bytee::rhi` | `bytee::core` PUBLIC; volk, VMA, Vulkan headers **PRIVATE** |
-| `bytee::render_graph` | `bytee::rhi` PUBLIC |
+| `bytee::gpu` | `bytee::core` PUBLIC; volk, VMA, Vulkan headers **PRIVATE** |
+| `bytee::gpu_graph` | `bytee::gpu` PUBLIC |
 
 Underlying names are `bytee_<module>`. Each module has its own export macro
-(`BYTEE_CORE_API`, `BYTEE_RHI_API`, `BYTEE_GRAPH_API`) so shared builds import/export
+(`BYTEE_CORE_API`, `BYTEE_GPU_API`, `BYTEE_GPU_GRAPH_API`) so shared builds import/export
 correctly across module boundaries.
 
 ## 4. Core building blocks
@@ -162,13 +163,13 @@ not a global), `Flags<Enum_>`, `Extent2D/3D`, `Version`.
 core::ConsoleLogSink sink;
 core::Logger logger{sink, core::LogLevel::Info};
 
-rhi::InstanceFactory factory{logger};                       // DI root: holds injected dependencies
+gpu::InstanceFactory factory{logger};                       // DI root: holds injected dependencies
 auto instance = factory.create_instance({.enable_validation = true});  // Result<Instance>
 auto device   = instance->create_device({});                // Result<Device>
 auto albedo   = device->create_texture({...});              // Result<Texture>  (RAII)
 
-rhi::TextureHandle view = *albedo;                          // non-owning, 8 bytes
-const rhi::TextureInfo& info = device->info(view);          // data lives in the device's pool
+gpu::TextureHandle view = *albedo;                          // non-owning, 8 bytes
+const gpu::TextureInfo& info = device->info(view);          // data lives in the device's pool
 ```
 
 - Creation only through the parent or a non-static factory (`InstanceFactory` holds the `Logger`).
@@ -220,7 +221,7 @@ list is a programmer error.
   descriptors per set (Apple M5 Pro: 1211 textures, 1211 samplers) despite reporting 1M update-after-bind limits;
   desktop drivers confirm the full defaults (65536 textures, 4096 samplers). The texture/sampler pools shrink to match
   (slot = pool index); `Device::capacities()` reports the effective capacities.
-- Resources are written into their set once at creation (`rhi::bindless_index(handle)` = pool index); slots are reused
+- Resources are written into their set once at creation (`gpu::bindless_index(handle)` = pool index); slots are reused
   only after deferred destruction, so pending GPU work never sees a slot change.
 - Shaders: `#include "bytee/bindless.glsl"` → `bytee_sample_2d(texture_index, sampler_index, uv)` and friends.
   Sample textures in the `ShaderRead` or `DepthRead` state (both use the read-only layout the descriptors are written
@@ -309,12 +310,12 @@ list is a programmer error.
 - Frame loop: `swapchain.acquire()` (throttles to `frames_in_flight`, default 2; recreates on resize / out-of-date;
   returns an invalid frame for a zero-size window) → record (image: Undefined → … → `Present`) →
   `device.present(swapchain, std::move(list))` → `SyncPoint`. Swapchain images are external `TextureHandle`s (views
-  owned by ByteRender, images by the swapchain). Acquire semaphores per frame slot, present semaphores per image.
+  owned by ByteGPU, images by the swapchain). Acquire semaphores per frame slot, present semaphores per image.
   Recreation waits for the device to idle (rare). `Undefined` as a barrier source waits for all prior commands so the
   first transition chains with the acquire semaphore wait.
 
 ## 12. Render graph (v1 scope)
-- Namespace `bytee::render` (module `bytee::render_graph`, headers under `bytee/render/graph/`).
+- Namespace `bytee::gpu::graph` (module `bytee::gpu_graph`, headers under `bytee/gpu/graph/`).
 - A **pass is a class** satisfying the `RenderPass` concept: `setup(PassBuilder&)` declares resource use,
   `execute(PassContext&)` records commands. No base class, no virtual calls: the graph stores a pointer plus one
   function pointer per pass. Passes are long-lived and own their pipelines (constructor = init, destructor = release,
@@ -343,14 +344,14 @@ list is a programmer error.
     from the same state share one barrier, so a texture in a single state always gets exactly one. A barrier is placed
     when the state changes or a write is involved; repeated reads in one state need none. Imported resources start in
     `before` (earlier work counts as a write) and always end in `after`, even when no executing pass used them.
-- **Record / execute**: `graph.record()` → one `rhi::CommandList` (barriers, render passes for passes with attachments,
+- **Record / execute**: `graph.record()` → one `gpu::CommandList` (barriers, render passes for passes with attachments,
   each pass's `execute()`); submit it, or present it for swapchain frames. `graph.execute()` = record + submit. Once
   per `reset()`. `PassContext` gives the command list, the device and the GPU handles behind refs.
 - **Tooling**: every executing pass is recorded inside a debug label with its name (`CommandList::begin_debug_label`
   / `end_debug_label`, visible in Xcode / RenderDoc; no-op without validation, no allocation). `graph.to_graphviz()`
   returns the graph in DOT format: passes in order, resources (imported ones bold), edges labeled with states, culled
   passes greyed out.
-- **Debug UI** (samples): `samples/common/imgui_pass` renders Dear ImGui as an ordinary graph pass on ByteRender's
+- **Debug UI** (samples): `samples/common/imgui_pass` renders Dear ImGui as an ordinary graph pass on ByteGPU's
   RHI — font atlas as a bindless texture (`ImTextureID` = bindless index), vertices pulled by buffer device address, one
   scissor per draw command, sRGB-correct colors, one host-visible vertex/index buffer pair per frame in flight. Input
   comes from ImGui's GLFW backend. `04_imgui` shows frame statistics and the previous frame's graph (passes, culling,
@@ -362,7 +363,7 @@ list is a programmer error.
 - **Transient pool**: transients survive `reset()` and are reused by a later frame with the same shape and usage;
   entries unused for `k_transient_keep_frames` (4) frames are released (deferred destruction). Reuse across frames is
   safe on one queue: a transient's first barrier (from `Undefined`) waits for all earlier work.
-- **Internals** (`modules/render_graph/src`, hidden behind `RenderGraph`'s pointer to `detail::GraphState`), one job
+- **Internals** (`modules/graph/src`, hidden behind `RenderGraph`'s pointer to `detail::GraphState`), one job
   each: `GraphResources` and `GraphPasses` hold the frame's declarations (names in one `NameTable`); `GraphCompiler`
   turns them into a `GraphSchedule` (culling, validation, usages, barriers) with a `StateTracker` for the state of every
   mip and layer; `TransientPool` keeps transients across frames; `GraphBindings` maps refs to GPU handles and
@@ -381,7 +382,7 @@ list is a programmer error.
 - One global pipeline layout: the 3 bindless sets + 128 bytes of push constants visible to every stage.
   `CommandList::push_constants(value)` for any trivially copyable value of at most 128 bytes (checked at compile time).
 - `ComputePipeline` = `core::Resource`, described by its shader alone (`ComputePipelineDesc`). Dispatch outside render
-  passes: `bind_pipeline(compute)`, `push_constants`, `dispatch(x, y, z)`; `rhi::dispatch_group_count(items, group_size)`
+  passes: `bind_pipeline(compute)`, `push_constants`, `dispatch(x, y, z)`; `gpu::dispatch_group_count(items, group_size)`
   sizes it. Resources are reached exactly as in graphics: bindless indices and buffer device addresses.
 - Draws: `bind_pipeline`, `push_constants`, `set_viewport`/`set_scissor` (set automatically by `begin_render_pass`),
   `bind_index_buffer`, `draw`, `draw_indexed`.
@@ -442,13 +443,13 @@ list is a programmer error.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `BYTEE_RHI_BACKEND` | `Vulkan` | Compile-time backend |
+| `BYTEE_GPU_BACKEND` | `Vulkan` | Compile-time backend |
 | `BYTEE_BUILD_SHARED` | `OFF` | Shared instead of static libraries |
 | `BYTEE_ASSERTS` | `AUTO` | `AUTO` = Debug only, `ON`, `OFF` |
 | `BYTEE_ERROR_LOCATIONS` | `AUTO` | Record where errors are created: `AUTO` = Debug only, `ON`, `OFF` |
 | `BYTEE_LOG_LEVEL` | `AUTO` | Compile-time minimum log level: `AUTO` = `Debug` in Debug, `Info` otherwise |
 | `BYTEE_SANITIZE` | empty | `address` (ASan+UBSan) or `thread` (TSan), top-level builds |
-| `BYTEE_WARNINGS_AS_ERRORS` | `ON` | Warnings are errors in ByteRender targets |
+| `BYTEE_WARNINGS_AS_ERRORS` | `ON` | Warnings are errors in ByteGPU targets |
 | `BYTEE_LTO` | `ON` when top-level | Link-time optimization in Release (consumers opt in: GCC LTO static libraries contain only bitcode) |
 | `BYTEE_BUILD_SAMPLES` / `_TESTS` / `_BENCHMARKS` | `ON` when top-level | Samples / tests / benchmarks |
 

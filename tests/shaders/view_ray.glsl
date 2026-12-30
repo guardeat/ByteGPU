@@ -1,4 +1,4 @@
-// A square view of 90 degrees for the cube tests (rhi::CubeFaceAxes or any other camera).
+// A square view of 90 degrees for the cube tests (gpu::CubeFaceAxes or any other camera).
 layout(push_constant, scalar) uniform PushConstants {
     vec3 forward;
     vec3 right;

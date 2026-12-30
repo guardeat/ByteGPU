@@ -4,8 +4,8 @@
 #include "ppm.hpp"
 
 #include <bytee/core/log.hpp>
-#include <bytee/render/graph/render_graph.hpp>
-#include <bytee/render/rhi/instance_factory.hpp>
+#include <bytee/gpu/graph/render_graph.hpp>
+#include <bytee/gpu/instance_factory.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -13,8 +13,7 @@
 #include <vector>
 
 namespace core = bytee::core;
-namespace render = bytee::render;
-namespace rhi = bytee::render::rhi;
+namespace gpu = bytee::gpu;
 
 namespace {
 
@@ -24,37 +23,37 @@ constexpr uint32_t k_height = 256;
 // Clears its target: the graph begins the render pass with the attachment's clear color, nothing else to record.
 class ClearPass {
 private:
-    render::TextureRef target_;
+    gpu::graph::TextureRef target_;
 
 public:
-    void set_target(render::TextureRef target) noexcept { target_ = target; }
+    void set_target(gpu::graph::TextureRef target) noexcept { target_ = target; }
 
-    void setup(render::PassBuilder& builder) {
+    void setup(gpu::graph::PassBuilder& builder) {
         builder.color_attachment({.texture = target_, .clear = {0.10f, 0.35f, 0.80f, 1.0f}});
     }
-    void execute(render::PassContext& /*context*/) {}
+    void execute(gpu::graph::PassContext& /*context*/) {}
 };
 
-core::Result<std::vector<std::byte>> render_image(rhi::Device& device) {
-    core::Result<rhi::Texture> target = device.create_texture({
+core::Result<std::vector<std::byte>> render_image(gpu::Device& device) {
+    core::Result<gpu::Texture> target = device.create_texture({
         .extent = {.width = k_width, .height = k_height},
-        .format = rhi::Format::RGBA8Srgb,
-        .usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::CopySrc,
+        .format = gpu::Format::RGBA8Srgb,
+        .usage = gpu::TextureUsage::ColorAttachment | gpu::TextureUsage::CopySrc,
         .debug_name = "headless target",
     });
     if (!target) {
         return std::move(target).error();
     }
 
-    render::RenderGraph graph{device};
+    gpu::graph::RenderGraph graph{device};
     ClearPass clear;
     clear.set_target(graph.import_texture(
-        "target", *target, {.before = rhi::ResourceState::Undefined, .after = rhi::ResourceState::CopySrc}));
+        "target", *target, {.before = gpu::ResourceState::Undefined, .after = gpu::ResourceState::CopySrc}));
     graph.add_pass("Clear", clear);
     BYTEE_TRY(graph.execute());
 
     std::vector<std::byte> pixels(std::size_t{k_width} * k_height * 4);
-    BYTEE_TRY(device.download(*target, pixels, {.before = rhi::ResourceState::CopySrc}));
+    BYTEE_TRY(device.download(*target, pixels, {.before = gpu::ResourceState::CopySrc}));
     return pixels;
 }
 
@@ -65,14 +64,14 @@ int main(int argc, char** argv) {
     core::Logger logger{sink, core::LogLevel::Info};
     const std::string output = argc > 1 ? argv[1] : "headless_clear.ppm";
 
-    const rhi::InstanceFactory factory{logger};
-    core::Result<rhi::Instance> instance =
+    const gpu::InstanceFactory factory{logger};
+    core::Result<gpu::Instance> instance =
         factory.create_instance({.app_name = "01_headless_clear", .enable_validation = true});
     if (!instance) {
         logger.error("cannot create an instance: {}", instance.error().message());
         return 1;
     }
-    core::Result<rhi::Device> device = instance->create_device({.debug_name = "Headless Device"});
+    core::Result<gpu::Device> device = instance->create_device({.debug_name = "Headless Device"});
     if (!device) {
         logger.error("cannot create a device: {}", device.error().message());
         return 1;

@@ -4,7 +4,7 @@
 
 #include "support/error_text.hpp"
 
-#include <bytee/render/rhi/device.hpp>
+#include <bytee/gpu/device.hpp>
 
 #include <doctest/doctest.h>
 
@@ -69,12 +69,11 @@ inline void write_ppm(const Rgba8Image& image, const std::filesystem::path& path
 }
 
 // Reads one mip level and layer of an RGBA8 texture (needs CopySrc usage) currently in `state`; it stays in `state`.
-[[nodiscard]] inline Rgba8Image read_rgba8(render::rhi::Device& device, render::rhi::TextureHandle texture,
-                                           render::rhi::ResourceState state, uint32_t mip_level = 0,
-                                           uint32_t array_layer = 0) {
-    const render::rhi::TextureInfo& info = device.info(texture);
-    REQUIRE(render::rhi::bytes_per_texel(info.format) == 4);
-    const core::Extent3D extent = render::rhi::mip_extent(info.extent, mip_level);
+[[nodiscard]] inline Rgba8Image read_rgba8(gpu::Device& device, gpu::TextureHandle texture, gpu::ResourceState state,
+                                           uint32_t mip_level = 0, uint32_t array_layer = 0) {
+    const gpu::TextureInfo& info = device.info(texture);
+    REQUIRE(gpu::bytes_per_texel(info.format) == 4);
+    const core::Extent3D extent = gpu::mip_extent(info.extent, mip_level);
     Rgba8Image image{.width = extent.width,
                      .height = extent.height,
                      .pixels = std::vector<Rgba8>(std::size_t{extent.width} * extent.height)};

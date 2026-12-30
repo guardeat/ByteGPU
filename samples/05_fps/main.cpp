@@ -13,8 +13,8 @@
 #include "sphere_world.hpp"
 
 #include <bytee/core/log.hpp>
-#include <bytee/render/graph/render_graph.hpp>
-#include <bytee/render/rhi/instance_factory.hpp>
+#include <bytee/gpu/graph/render_graph.hpp>
+#include <bytee/gpu/instance_factory.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -27,8 +27,7 @@
 #include <utility>
 
 namespace core = bytee::core;
-namespace render = bytee::render;
-namespace rhi = bytee::render::rhi;
+namespace gpu = bytee::gpu;
 using bytee::samples::FpsCamera;
 using bytee::samples::ImGuiPass;
 using bytee::samples::ImGuiSession;
@@ -98,16 +97,16 @@ void build_hud(const SphereWorld& world, bool cursor_captured) {
     ImGui::End();
 }
 
-core::Result<void> render_frame(rhi::Device& device, rhi::Swapchain& swapchain, render::RenderGraph& graph,
-                                ScenePass& scene, ImGuiPass& hud, rhi::SwapchainFrame frame) {
+core::Result<void> render_frame(gpu::Device& device, gpu::Swapchain& swapchain, gpu::graph::RenderGraph& graph,
+                                ScenePass& scene, ImGuiPass& hud, gpu::SwapchainFrame frame) {
     graph.reset();
-    const render::TextureRef backbuffer = graph.import_texture(
-        "backbuffer", frame.texture, {.before = rhi::ResourceState::Undefined, .after = rhi::ResourceState::Present});
+    const gpu::graph::TextureRef backbuffer = graph.import_texture(
+        "backbuffer", frame.texture, {.before = gpu::ResourceState::Undefined, .after = gpu::ResourceState::Present});
     scene.set_target(backbuffer);
     graph.add_pass("Scene", scene);
     hud.set_target(backbuffer);
     graph.add_pass("HUD", hud);
-    core::Result<rhi::CommandList> commands = graph.record();
+    core::Result<gpu::CommandList> commands = graph.record();
     if (!commands) {
         return std::move(commands).error();
     }
@@ -123,23 +122,23 @@ int main(int argc, char** argv) {
     const std::optional<uint64_t> max_frames = bytee::samples::frame_limit(argc, argv);
 
     core::Result<SampleWindow> window =
-        bytee::samples::create_sample_window("ByteRender — 05_fps", {.width = 1280, .height = 720});
+        bytee::samples::create_sample_window("ByteGPU — 05_fps", {.width = 1280, .height = 720});
     if (!window) {
         logger.error("{}", window.error().message());
         return 1;
     }
-    const rhi::InstanceFactory factory{logger};
-    core::Result<rhi::Instance> instance = factory.create_instance({.app_name = "05_fps", .enable_validation = true});
+    const gpu::InstanceFactory factory{logger};
+    core::Result<gpu::Instance> instance = factory.create_instance({.app_name = "05_fps", .enable_validation = true});
     if (!instance) {
         logger.error("cannot create an instance: {}", instance.error().message());
         return 1;
     }
-    core::Result<rhi::Device> device = instance->create_device({.debug_name = "FPS Device"});
+    core::Result<gpu::Device> device = instance->create_device({.debug_name = "FPS Device"});
     if (!device) {
         logger.error("cannot create a device: {}", device.error().message());
         return 1;
     }
-    core::Result<rhi::Swapchain> swapchain = device->create_swapchain(
+    core::Result<gpu::Swapchain> swapchain = device->create_swapchain(
         {.window = window->native(), .extent = window->framebuffer_extent(), .frames_in_flight = k_frames_in_flight});
     if (!swapchain) {
         logger.error("cannot create a swapchain: {}", swapchain.error().message());
@@ -154,14 +153,14 @@ int main(int argc, char** argv) {
         logger.error("cannot create the passes: {}", (!scene ? scene.error() : hud.error()).message());
         return 1;
     }
-    render::RenderGraph graph{*device};
+    gpu::graph::RenderGraph graph{*device};
     FpsCamera camera;
     SphereWorld world{k_max_spheres};
     bytee::samples::FpsControls controls;
     SphereThrower thrower;
     window->set_cursor_captured(!max_frames); // automated runs leave the mouse alone
     logger.info("rendering on {} at {}x{} ({})", device->adapter().name, swapchain->extent().width,
-                swapchain->extent().height, rhi::to_string(swapchain->format()));
+                swapchain->extent().height, gpu::to_string(swapchain->format()));
 
     using Clock = std::chrono::steady_clock;
     Clock::time_point last_time = Clock::now();
@@ -183,7 +182,7 @@ int main(int argc, char** argv) {
         world.update(seconds);
 
         swapchain->resize(window->framebuffer_extent()); // no-op unless the size changed
-        core::Result<rhi::SwapchainFrame> frame = swapchain->acquire();
+        core::Result<gpu::SwapchainFrame> frame = swapchain->acquire();
         if (!frame) {
             logger.error("acquire failed: {}", frame.error().message());
             return 1;

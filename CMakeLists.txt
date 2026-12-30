@@ -5,9 +5,9 @@ if(NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "13.3" CACHE STRING "Minimum macOS version")
 endif()
 
-project(ByteRender
+project(ByteGPU
     VERSION 0.1.0
-    DESCRIPTION "Generic, high-performance, cross-platform rendering engine"
+    DESCRIPTION "Generic, high-performance, cross-platform GPU library: RHI and render graph"
     LANGUAGES CXX
 )
 
@@ -37,8 +37,8 @@ if(PROJECT_IS_TOP_LEVEL)
 endif()
 
 add_subdirectory(modules/core)
-add_subdirectory(modules/rhi)
-add_subdirectory(modules/render_graph)
+add_subdirectory(modules/gpu)
+add_subdirectory(modules/graph)
 
 if(BYTEE_BUILD_SAMPLES)
     add_subdirectory(samples)

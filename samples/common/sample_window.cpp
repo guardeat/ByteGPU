@@ -7,8 +7,8 @@
 
 namespace bytee::samples {
 
-// Platform part (native_window_<platform>): the window as ByteRender sees it.
-render::rhi::NativeWindow make_native_window(GLFWwindow* window);
+// Platform part (native_window_<platform>): the window as ByteGPU sees it.
+gpu::NativeWindow make_native_window(GLFWwindow* window);
 
 SampleWindow::~SampleWindow() {
     if (window_ != nullptr) {
@@ -28,7 +28,7 @@ SampleWindow& SampleWindow::operator=(SampleWindow&& other) noexcept {
     return *this;
 }
 
-render::rhi::NativeWindow SampleWindow::native() const {
+gpu::NativeWindow SampleWindow::native() const {
     return make_native_window(window_);
 }
 
@@ -92,7 +92,7 @@ core::Result<SampleWindow> create_sample_window(std::string_view title, core::Ex
     if (glfwInit() != GLFW_TRUE) {
         return core::make_error(core::ErrorCode::InitializationFailed, "GLFW could not be initialized");
     }
-    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API); // ByteRender renders through Vulkan, not an OpenGL context
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API); // ByteGPU renders through Vulkan, not an OpenGL context
     const std::string title_text{title};
     GLFWwindow* window = glfwCreateWindow(static_cast<int>(size.width), static_cast<int>(size.height),
                                           title_text.c_str(), nullptr, nullptr);

@@ -7,7 +7,7 @@
 
 #include <vector>
 
-namespace vulkan = bytee::render::rhi::vulkan;
+namespace vulkan = bytee::gpu::vulkan;
 using bytee::core::ErrorCode;
 
 namespace {
@@ -79,7 +79,7 @@ TEST_CASE("VkResult maps to error codes and names") {
 #include "vulkan/vulkan_convert.hpp"
 
 TEST_CASE("Resource states map to synchronization2 scopes and layouts") {
-    using bytee::render::rhi::ResourceState;
+    using bytee::gpu::ResourceState;
     CHECK(vulkan::to_state_scope(ResourceState::CopyDst).layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     CHECK(vulkan::to_state_scope(ResourceState::ShaderRead).layout == VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL);
     CHECK(vulkan::to_state_scope(ResourceState::DepthRead).layout == VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL);
@@ -90,11 +90,11 @@ TEST_CASE("Resource states map to synchronization2 scopes and layouts") {
     CHECK(vulkan::to_state_scope(ResourceState::Present).layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     CHECK((vulkan::to_state_scope(ResourceState::CopySrc).access & VK_ACCESS_2_TRANSFER_READ_BIT) != 0);
 
-    CHECK(bytee::render::rhi::is_buffer_state(ResourceState::VertexBuffer));
-    CHECK_FALSE(bytee::render::rhi::is_buffer_state(ResourceState::ColorAttachment));
-    CHECK(bytee::render::rhi::is_texture_state(ResourceState::DepthRead));
-    CHECK_FALSE(bytee::render::rhi::is_texture_state(ResourceState::IndexBuffer));
+    CHECK(bytee::gpu::is_buffer_state(ResourceState::VertexBuffer));
+    CHECK_FALSE(bytee::gpu::is_buffer_state(ResourceState::ColorAttachment));
+    CHECK(bytee::gpu::is_texture_state(ResourceState::DepthRead));
+    CHECK_FALSE(bytee::gpu::is_texture_state(ResourceState::IndexBuffer));
     CHECK(vulkan::to_state_scope(ResourceState::HostRead).stages == VK_PIPELINE_STAGE_2_HOST_BIT);
-    CHECK(bytee::render::rhi::is_buffer_state(ResourceState::HostRead));
-    CHECK_FALSE(bytee::render::rhi::is_texture_state(ResourceState::HostRead));
+    CHECK(bytee::gpu::is_buffer_state(ResourceState::HostRead));
+    CHECK_FALSE(bytee::gpu::is_texture_state(ResourceState::HostRead));
 }

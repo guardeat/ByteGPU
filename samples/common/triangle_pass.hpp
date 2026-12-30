@@ -8,7 +8,7 @@
 #include "vertex_color.frag.hpp"
 
 #include <bytee/core/result.hpp>
-#include <bytee/render/graph/render_graph.hpp>
+#include <bytee/gpu/graph/render_graph.hpp>
 
 #include <array>
 #include <utility>
@@ -17,19 +17,21 @@ namespace bytee::samples {
 
 class TrianglePass {
 private:
-    render::rhi::GraphicsPipeline pipeline_;
-    render::TextureRef target_;
-    render::rhi::ClearColor clear_color_{0.02f, 0.02f, 0.03f, 1.0f};
+    gpu::GraphicsPipeline pipeline_;
+    gpu::graph::TextureRef target_;
+    gpu::ClearColor clear_color_{0.02f, 0.02f, 0.03f, 1.0f};
 
 public:
-    explicit TrianglePass(render::rhi::GraphicsPipeline pipeline) noexcept
+    explicit TrianglePass(gpu::GraphicsPipeline pipeline) noexcept
         : pipeline_(std::move(pipeline)) {}
 
-    void set_target(render::TextureRef target) noexcept { target_ = target; }
-    void set_clear_color(const render::rhi::ClearColor& color) noexcept { clear_color_ = color; }
+    void set_target(gpu::graph::TextureRef target) noexcept { target_ = target; }
+    void set_clear_color(const gpu::ClearColor& color) noexcept { clear_color_ = color; }
 
-    void setup(render::PassBuilder& builder) { builder.color_attachment({.texture = target_, .clear = clear_color_}); }
-    void execute(render::PassContext& context) {
+    void setup(gpu::graph::PassBuilder& builder) {
+        builder.color_attachment({.texture = target_, .clear = clear_color_});
+    }
+    void execute(gpu::graph::PassContext& context) {
         const core::Extent3D extent = context.desc(target_).extent;
         context.commands().bind_pipeline(pipeline_);
         context.commands().push_constants(static_cast<float>(extent.height) / static_cast<float>(extent.width));
@@ -37,10 +39,9 @@ public:
     }
 };
 
-[[nodiscard]] inline core::Result<TrianglePass> create_triangle_pass(render::rhi::Device& device,
-                                                                     render::rhi::Format color_format) {
+[[nodiscard]] inline core::Result<TrianglePass> create_triangle_pass(gpu::Device& device, gpu::Format color_format) {
     const std::array color_formats{color_format};
-    core::Result<render::rhi::GraphicsPipeline> pipeline = device.create_graphics_pipeline({
+    core::Result<gpu::GraphicsPipeline> pipeline = device.create_graphics_pipeline({
         .vertex = {.spirv = shaders::triangle_vert},
         .fragment = {.spirv = shaders::vertex_color_frag},
         .color_formats = color_formats,

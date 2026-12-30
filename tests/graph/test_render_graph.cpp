@@ -8,7 +8,7 @@
 #include "support/image.hpp"
 #include "textured.frag.hpp"
 
-#include <bytee/render/graph/render_graph.hpp>
+#include <bytee/gpu/graph/render_graph.hpp>
 
 #include <doctest/doctest.h>
 
@@ -20,78 +20,78 @@
 #include <vector>
 
 namespace core = bytee::core;
-namespace render = bytee::render;
-namespace rhi = bytee::render::rhi;
+namespace gpu = bytee::gpu;
 using bytee::tests::DeviceFixture;
 using bytee::tests::Rgba8;
 using bytee::tests::Rgba8Image;
-using render::GraphBarrier;
-using render::ResourceAccess;
-using render::ResourceKind;
-using rhi::ResourceState;
+using gpu::ResourceState;
+using gpu::graph::GraphBarrier;
+using gpu::graph::ResourceAccess;
+using gpu::graph::ResourceKind;
 
 namespace {
 
-constexpr render::TextureDesc k_color_desc{.extent = {.width = 64, .height = 32}, .format = rhi::Format::RGBA8Unorm};
+constexpr gpu::graph::TextureDesc k_color_desc{.extent = {.width = 64, .height = 32},
+                                               .format = gpu::Format::RGBA8Unorm};
 
 // Draws into a new color texture and a new depth texture.
 class ScenePass {
 private:
-    render::TextureRef color_;
-    render::TextureRef depth_;
+    gpu::graph::TextureRef color_;
+    gpu::graph::TextureRef depth_;
 
 public:
-    [[nodiscard]] render::TextureRef color() const noexcept { return color_; }
-    [[nodiscard]] render::TextureRef depth() const noexcept { return depth_; }
+    [[nodiscard]] gpu::graph::TextureRef color() const noexcept { return color_; }
+    [[nodiscard]] gpu::graph::TextureRef depth() const noexcept { return depth_; }
 
-    void setup(render::PassBuilder& builder) {
+    void setup(gpu::graph::PassBuilder& builder) {
         color_ = builder.create_texture("scene color", k_color_desc);
         depth_ =
-            builder.create_texture("scene depth", {.extent = k_color_desc.extent, .format = rhi::Format::D32Float});
+            builder.create_texture("scene depth", {.extent = k_color_desc.extent, .format = gpu::Format::D32Float});
         builder.color_attachment({.texture = color_, .clear = {.r = 0.1f}});
         builder.depth_attachment({.texture = depth_});
     }
-    void execute(render::PassContext& /*context*/) {}
+    void execute(gpu::graph::PassContext& /*context*/) {}
 };
 
 // Reads its input and writes a new texture of the same shape (compute).
 class BlurPass {
 private:
-    render::TextureRef input_;
-    render::TextureRef output_;
+    gpu::graph::TextureRef input_;
+    gpu::graph::TextureRef output_;
 
 public:
-    void set_input(render::TextureRef input) noexcept { input_ = input; }
-    [[nodiscard]] render::TextureRef output() const noexcept { return output_; }
+    void set_input(gpu::graph::TextureRef input) noexcept { input_ = input; }
+    [[nodiscard]] gpu::graph::TextureRef output() const noexcept { return output_; }
 
-    void setup(render::PassBuilder& builder) {
+    void setup(gpu::graph::PassBuilder& builder) {
         builder.read(input_);
         output_ = builder.create_texture("blurred", builder.desc(input_));
         builder.write(output_);
     }
-    void execute(render::PassContext& /*context*/) {}
+    void execute(gpu::graph::PassContext& /*context*/) {}
 };
 
 struct NoExecute {
-    void setup(render::PassBuilder& builder);
+    void setup(gpu::graph::PassBuilder& builder);
 };
 
 struct WrongSetup {
     void setup(int value);
-    void execute(render::PassContext& context);
+    void execute(gpu::graph::PassContext& context);
 };
 
 } // namespace
 
-static_assert(render::RenderPass<ScenePass>);
-static_assert(render::RenderPass<BlurPass>);
-static_assert(!render::RenderPass<NoExecute>);
-static_assert(!render::RenderPass<WrongSetup>);
-static_assert(!render::RenderPass<int>);
-static_assert(sizeof(render::TextureRef) == sizeof(uint32_t));
+static_assert(gpu::graph::RenderPass<ScenePass>);
+static_assert(gpu::graph::RenderPass<BlurPass>);
+static_assert(!gpu::graph::RenderPass<NoExecute>);
+static_assert(!gpu::graph::RenderPass<WrongSetup>);
+static_assert(!gpu::graph::RenderPass<int>);
+static_assert(sizeof(gpu::graph::TextureRef) == sizeof(uint32_t));
 
 TEST_CASE_FIXTURE(DeviceFixture, "Passes run setup when added, so outputs feed the next pass") {
-    render::RenderGraph graph{device};
+    gpu::graph::RenderGraph graph{device};
     ScenePass scene;
     BlurPass blur;
 
@@ -105,7 +105,7 @@ TEST_CASE_FIXTURE(DeviceFixture, "Passes run setup when added, so outputs feed t
     CHECK(graph.pass(1).name == "Blur");
     CHECK(graph.texture_count() == 3);
 
-    const render::TextureView blurred = graph.texture(blur.output());
+    const gpu::graph::TextureView blurred = graph.texture(blur.output());
     CHECK(blurred.name == "blurred");
     CHECK_FALSE(blurred.imported.has_value());
     CHECK(blurred.desc.extent == k_color_desc.extent); // shape taken from the input
@@ -113,14 +113,14 @@ TEST_CASE_FIXTURE(DeviceFixture, "Passes run setup when added, so outputs feed t
 }
 
 TEST_CASE_FIXTURE(DeviceFixture, "Accesses and attachments are recorded per pass, in declaration order") {
-    render::RenderGraph graph{device};
+    gpu::graph::RenderGraph graph{device};
     ScenePass scene;
     BlurPass blur;
     graph.add_pass("Scene", scene);
     blur.set_input(scene.color());
     graph.add_pass("Blur", blur);
 
-    const render::PassView scene_view = graph.pass(0);
+    const gpu::graph::PassView scene_view = graph.pass(0);
     const std::vector<ResourceAccess> scene_accesses{scene_view.accesses.begin(), scene_view.accesses.end()};
     CHECK(scene_accesses == std::vector<ResourceAccess>{
                                 {ResourceKind::Texture, scene.color().index(), ResourceState::ColorAttachment, true},
@@ -132,7 +132,7 @@ TEST_CASE_FIXTURE(DeviceFixture, "Accesses and attachments are recorded per pass
     REQUIRE(scene_view.depth.has_value());
     CHECK(scene_view.depth->texture == scene.depth());
 
-    const render::PassView blur_view = graph.pass(1);
+    const gpu::graph::PassView blur_view = graph.pass(1);
     const std::vector<ResourceAccess> blur_accesses{blur_view.accesses.begin(), blur_view.accesses.end()};
     CHECK(blur_accesses == std::vector<ResourceAccess>{
                                {ResourceKind::Texture, scene.color().index(), ResourceState::ShaderRead, false},
@@ -143,30 +143,30 @@ TEST_CASE_FIXTURE(DeviceFixture, "Accesses and attachments are recorded per pass
 }
 
 TEST_CASE_FIXTURE(DeviceFixture, "Imported resources take their shape from the device and keep their states") {
-    rhi::Texture texture = device
+    gpu::Texture texture = device
                                .create_texture({.extent = {.width = 16, .height = 8},
-                                                .format = rhi::Format::RGBA16Float,
-                                                .usage = rhi::TextureUsage::ColorAttachment})
+                                                .format = gpu::Format::RGBA16Float,
+                                                .usage = gpu::TextureUsage::ColorAttachment})
                                .value();
-    rhi::Buffer buffer =
-        device.create_buffer({.size = 256, .usage = rhi::BufferUsage::Storage, .memory = rhi::MemoryLocation::Readback})
+    gpu::Buffer buffer =
+        device.create_buffer({.size = 256, .usage = gpu::BufferUsage::Storage, .memory = gpu::MemoryLocation::Readback})
             .value();
 
-    render::RenderGraph graph{device};
-    const render::TextureRef target =
+    gpu::graph::RenderGraph graph{device};
+    const gpu::graph::TextureRef target =
         graph.import_texture("target", texture, {.before = ResourceState::Undefined, .after = ResourceState::CopySrc});
-    const render::BufferRef results =
+    const gpu::graph::BufferRef results =
         graph.import_buffer("results", buffer, {.before = ResourceState::Undefined, .after = ResourceState::HostRead});
 
-    const render::TextureView target_view = graph.texture(target);
+    const gpu::graph::TextureView target_view = graph.texture(target);
     CHECK(target_view.name == "target");
     REQUIRE(target_view.imported.has_value());
     CHECK(*target_view.imported == texture.handle());
     CHECK(target_view.desc.extent == core::Extent3D{.width = 16, .height = 8});
-    CHECK(target_view.desc.format == rhi::Format::RGBA16Float);
+    CHECK(target_view.desc.format == gpu::Format::RGBA16Float);
     CHECK(target_view.states.after == ResourceState::CopySrc);
 
-    const render::BufferView results_view = graph.buffer(results);
+    const gpu::graph::BufferView results_view = graph.buffer(results);
     REQUIRE(results_view.imported.has_value());
     CHECK(*results_view.imported == buffer.handle());
     CHECK(results_view.desc.size == 256);
@@ -174,11 +174,11 @@ TEST_CASE_FIXTURE(DeviceFixture, "Imported resources take their shape from the d
 }
 
 TEST_CASE_FIXTURE(DeviceFixture, "Names stay intact as the graph grows, and reset() starts over") {
-    render::RenderGraph graph{device};
+    gpu::graph::RenderGraph graph{device};
     struct NamedPass {
-        render::TextureRef texture;
-        void setup(render::PassBuilder& builder) { texture = builder.create_texture("t", k_color_desc); }
-        void execute(render::PassContext& /*context*/) {}
+        gpu::graph::TextureRef texture;
+        void setup(gpu::graph::PassBuilder& builder) { texture = builder.create_texture("t", k_color_desc); }
+        void execute(gpu::graph::PassContext& /*context*/) {}
     };
     std::vector<NamedPass> passes(100);
     for (std::size_t frame = 0; frame < 2; ++frame) {
@@ -220,68 +220,68 @@ struct SamplePushConstants {
 // Compute: writes a gradient into a new transient texture.
 class GradientPass {
 private:
-    rhi::ComputePipeline pipeline_;
-    render::TextureRef output_;
-    rhi::TextureHandle last_output_; // the GPU texture used in the last execute (pool reuse checks)
+    gpu::ComputePipeline pipeline_;
+    gpu::graph::TextureRef output_;
+    gpu::TextureHandle last_output_; // the GPU texture used in the last execute (pool reuse checks)
 
 public:
-    explicit GradientPass(rhi::Device& device)
+    explicit GradientPass(gpu::Device& device)
         : pipeline_(device.create_compute_pipeline({.shader = {.spirv = shaders::gradient_comp}}).value()) {}
 
-    [[nodiscard]] render::TextureRef output() const noexcept { return output_; }
-    [[nodiscard]] rhi::TextureHandle last_output() const noexcept { return last_output_; }
+    [[nodiscard]] gpu::graph::TextureRef output() const noexcept { return output_; }
+    [[nodiscard]] gpu::TextureHandle last_output() const noexcept { return last_output_; }
 
-    void setup(render::PassBuilder& builder) {
+    void setup(gpu::graph::PassBuilder& builder) {
         output_ = builder.create_texture(
-            "gradient", {.extent = {.width = k_width, .height = k_height}, .format = rhi::Format::RGBA8Unorm});
+            "gradient", {.extent = {.width = k_width, .height = k_height}, .format = gpu::Format::RGBA8Unorm});
         builder.write(output_, ResourceState::ShaderWrite);
     }
-    void execute(render::PassContext& context) {
+    void execute(gpu::graph::PassContext& context) {
         last_output_ = context.texture(output_);
         context.commands().bind_pipeline(pipeline_);
         context.commands().push_constants(GradientPushConstants{
-            .output_index = rhi::bindless_index(last_output_), .width = k_width, .height = k_height});
-        context.commands().dispatch(rhi::dispatch_group_count(k_width, 8), rhi::dispatch_group_count(k_height, 8));
+            .output_index = gpu::bindless_index(last_output_), .width = k_width, .height = k_height});
+        context.commands().dispatch(gpu::dispatch_group_count(k_width, 8), gpu::dispatch_group_count(k_height, 8));
     }
 };
 
 // Raster: samples its input into a color target, one texel per pixel.
 class CopyPass {
 private:
-    rhi::GraphicsPipeline pipeline_;
-    rhi::Sampler sampler_;
-    render::TextureRef input_;
-    render::TextureRef target_;
+    gpu::GraphicsPipeline pipeline_;
+    gpu::Sampler sampler_;
+    gpu::graph::TextureRef input_;
+    gpu::graph::TextureRef target_;
 
 public:
-    explicit CopyPass(rhi::Device& device) {
-        static constexpr std::array k_formats{rhi::Format::RGBA8Unorm};
+    explicit CopyPass(gpu::Device& device) {
+        static constexpr std::array k_formats{gpu::Format::RGBA8Unorm};
         pipeline_ = device
                         .create_graphics_pipeline({.vertex = {.spirv = shaders::fullscreen_uv_vert},
                                                    .fragment = {.spirv = shaders::textured_frag},
                                                    .color_formats = k_formats})
                         .value();
         sampler_ = device
-                       .create_sampler({.mag_filter = rhi::Filter::Nearest,
-                                        .min_filter = rhi::Filter::Nearest,
-                                        .mipmap_mode = rhi::MipmapMode::Nearest,
-                                        .address_u = rhi::AddressMode::ClampToEdge,
-                                        .address_v = rhi::AddressMode::ClampToEdge})
+                       .create_sampler({.mag_filter = gpu::Filter::Nearest,
+                                        .min_filter = gpu::Filter::Nearest,
+                                        .mipmap_mode = gpu::MipmapMode::Nearest,
+                                        .address_u = gpu::AddressMode::ClampToEdge,
+                                        .address_v = gpu::AddressMode::ClampToEdge})
                        .value();
     }
 
-    void set_input(render::TextureRef input) noexcept { input_ = input; }
-    void set_target(render::TextureRef target) noexcept { target_ = target; }
+    void set_input(gpu::graph::TextureRef input) noexcept { input_ = input; }
+    void set_target(gpu::graph::TextureRef target) noexcept { target_ = target; }
 
-    void setup(render::PassBuilder& builder) {
+    void setup(gpu::graph::PassBuilder& builder) {
         builder.read(input_, ResourceState::ShaderRead);
         builder.color_attachment({.texture = target_});
     }
-    void execute(render::PassContext& context) {
+    void execute(gpu::graph::PassContext& context) {
         context.commands().bind_pipeline(pipeline_);
         context.commands().push_constants(
-            SamplePushConstants{.texture_index = rhi::bindless_index(context.texture(input_)),
-                                .sampler_index = rhi::bindless_index(sampler_)});
+            SamplePushConstants{.texture_index = gpu::bindless_index(context.texture(input_)),
+                                .sampler_index = gpu::bindless_index(sampler_)});
         context.commands().draw(3);
     }
 };
@@ -289,16 +289,16 @@ public:
 // Writes a transient nobody reads: must be culled (and its texture never created).
 class UnusedPass {
 private:
-    render::TextureRef output_;
+    gpu::graph::TextureRef output_;
 
 public:
     bool executed = false;
 
-    void setup(render::PassBuilder& builder) {
+    void setup(gpu::graph::PassBuilder& builder) {
         output_ = builder.create_texture("unused", k_color_desc);
         builder.color_attachment({.texture = output_});
     }
-    void execute(render::PassContext& /*context*/) { executed = true; }
+    void execute(gpu::graph::PassContext& /*context*/) { executed = true; }
 };
 
 Rgba8Image expected_gradient() {
@@ -311,19 +311,19 @@ Rgba8Image expected_gradient() {
     return expected;
 }
 
-rhi::Texture make_target(rhi::Device& device) {
+gpu::Texture make_target(gpu::Device& device) {
     return device
         .create_texture(
             {.extent = {.width = k_width, .height = k_height},
-             .format = rhi::Format::RGBA8Unorm,
-             .usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::CopySrc | rhi::TextureUsage::CopyDst,
+             .format = gpu::Format::RGBA8Unorm,
+             .usage = gpu::TextureUsage::ColorAttachment | gpu::TextureUsage::CopySrc | gpu::TextureUsage::CopyDst,
              .debug_name = "graph target"})
         .value();
 }
 
 // Gradient (compute) -> copy (draw) into `target`, plus an unused pass in between.
-void build_frame(render::RenderGraph& graph, GradientPass& gradient, UnusedPass& unused, CopyPass& copy,
-                 rhi::TextureHandle target) {
+void build_frame(gpu::graph::RenderGraph& graph, GradientPass& gradient, UnusedPass& unused, CopyPass& copy,
+                 gpu::TextureHandle target) {
     graph.reset();
     graph.add_pass("Gradient", gradient);
     graph.add_pass("Unused", unused);
@@ -336,11 +336,11 @@ void build_frame(render::RenderGraph& graph, GradientPass& gradient, UnusedPass&
 } // namespace
 
 TEST_CASE_FIXTURE(DeviceFixture, "Graph execution: compute feeds a draw, all barriers automatic") {
-    rhi::Texture target = make_target(device);
+    gpu::Texture target = make_target(device);
     GradientPass gradient{device};
     UnusedPass unused;
     CopyPass copy{device};
-    render::RenderGraph graph{device};
+    gpu::graph::RenderGraph graph{device};
     build_frame(graph, gradient, unused, copy, target);
 
     auto done = graph.execute();
@@ -351,11 +351,11 @@ TEST_CASE_FIXTURE(DeviceFixture, "Graph execution: compute feeds a draw, all bar
 }
 
 TEST_CASE_FIXTURE(DeviceFixture, "Compile: culling, transient usages and barriers") {
-    rhi::Texture target = make_target(device);
+    gpu::Texture target = make_target(device);
     GradientPass gradient{device};
     UnusedPass unused;
     CopyPass copy{device};
-    render::RenderGraph graph{device};
+    gpu::graph::RenderGraph graph{device};
     build_frame(graph, gradient, unused, copy, target);
     const auto result = graph.compile();
     REQUIRE_MESSAGE(result.has_value(), bytee::tests::error_text(result));
@@ -364,15 +364,15 @@ TEST_CASE_FIXTURE(DeviceFixture, "Compile: culling, transient usages and barrier
     CHECK(graph.pass(1).culled);
     CHECK_FALSE(graph.pass(2).culled);
 
-    const render::TextureView gradient_view = graph.texture(gradient.output());
+    const gpu::graph::TextureView gradient_view = graph.texture(gradient.output());
     CHECK(gradient_view.used);
-    CHECK(gradient_view.usage == (rhi::TextureUsage::Storage | rhi::TextureUsage::Sampled));
-    CHECK_FALSE(graph.texture(render::TextureRef{1}).used); // the unused pass's texture is never created
+    CHECK(gradient_view.usage == (gpu::TextureUsage::Storage | gpu::TextureUsage::Sampled));
+    CHECK_FALSE(graph.texture(gpu::graph::TextureRef{1}).used); // the unused pass's texture is never created
 
     const uint32_t gradient_index = gradient.output().index();
     const uint32_t target_index = 2;
     const auto barriers = [&](uint32_t pass) {
-        const render::PassView view = graph.pass(pass);
+        const gpu::graph::PassView view = graph.pass(pass);
         return std::vector<GraphBarrier>{view.barriers.begin(), view.barriers.end()};
     };
     CHECK(barriers(0) ==
@@ -392,39 +392,39 @@ TEST_CASE_FIXTURE(DeviceFixture, "Compile: culling, transient usages and barrier
 }
 
 TEST_CASE_FIXTURE(DeviceFixture, "Reads of the same state need no barrier; imported resources always reach 'after'") {
-    rhi::Texture texture = make_target(device);
-    render::RenderGraph graph{device};
+    gpu::Texture texture = make_target(device);
+    gpu::graph::RenderGraph graph{device};
     struct Reader {
-        render::TextureRef input;
-        render::TextureRef output;
-        void setup(render::PassBuilder& builder) {
+        gpu::graph::TextureRef input;
+        gpu::graph::TextureRef output;
+        void setup(gpu::graph::PassBuilder& builder) {
             builder.read(input, ResourceState::CopySrc);
             output = builder.create_texture("copy", k_color_desc);
             builder.write(output, ResourceState::CopyDst);
         }
-        void execute(render::PassContext& /*context*/) {}
+        void execute(gpu::graph::PassContext& /*context*/) {}
     };
     struct Sink { // keeps the readers alive by consuming their outputs into an imported texture
-        std::vector<render::TextureRef> inputs;
-        render::TextureRef target;
-        void setup(render::PassBuilder& builder) {
-            for (const render::TextureRef input : inputs) {
+        std::vector<gpu::graph::TextureRef> inputs;
+        gpu::graph::TextureRef target;
+        void setup(gpu::graph::PassBuilder& builder) {
+            for (const gpu::graph::TextureRef input : inputs) {
                 builder.read(input, ResourceState::CopySrc);
             }
             builder.write(target, ResourceState::CopyDst);
         }
-        void execute(render::PassContext& /*context*/) {}
+        void execute(gpu::graph::PassContext& /*context*/) {}
     };
-    const render::TextureRef source =
+    const gpu::graph::TextureRef source =
         graph.import_texture("source", texture, {.before = ResourceState::CopySrc, .after = ResourceState::CopySrc});
-    rhi::Texture other = make_target(device);
-    const render::TextureRef untouched = graph.import_texture(
+    gpu::Texture other = make_target(device);
+    const gpu::graph::TextureRef untouched = graph.import_texture(
         "untouched", other, {.before = ResourceState::Undefined, .after = ResourceState::ShaderRead});
     Reader first{.input = source};
     Reader second{.input = source};
     graph.add_pass("First", first);
     graph.add_pass("Second", second);
-    rhi::Texture sink_texture = make_target(device);
+    gpu::Texture sink_texture = make_target(device);
     Sink sink_pass{.inputs = {first.output, second.output},
                    .target = graph.import_texture(
                        "sink", sink_texture, {.before = ResourceState::Undefined, .after = ResourceState::CopyDst})};
@@ -445,29 +445,29 @@ TEST_CASE_FIXTURE(DeviceFixture, "Reads of the same state need no barrier; impor
 }
 
 TEST_CASE_FIXTURE(DeviceFixture, "Compile rejects reads before writes and transients in host-only states") {
-    rhi::Texture target = make_target(device);
-    rhi::Buffer results =
-        device.create_buffer({.size = 64, .usage = rhi::BufferUsage::Storage, .memory = rhi::MemoryLocation::Readback})
+    gpu::Texture target = make_target(device);
+    gpu::Buffer results =
+        device.create_buffer({.size = 64, .usage = gpu::BufferUsage::Storage, .memory = gpu::MemoryLocation::Readback})
             .value();
 
     struct ReadsUnwritten {
-        render::TextureRef target;
-        void setup(render::PassBuilder& builder) {
+        gpu::graph::TextureRef target;
+        void setup(gpu::graph::PassBuilder& builder) {
             builder.read(builder.create_texture("never written", k_color_desc));
             builder.color_attachment({.texture = target});
         }
-        void execute(render::PassContext& /*context*/) {}
+        void execute(gpu::graph::PassContext& /*context*/) {}
     };
     struct HostReadTransient {
-        render::BufferRef results;
-        void setup(render::PassBuilder& builder) {
+        gpu::graph::BufferRef results;
+        void setup(gpu::graph::PassBuilder& builder) {
             builder.write(builder.create_buffer("scratch", {.size = 64}), ResourceState::HostRead);
             builder.write(results);
         }
-        void execute(render::PassContext& /*context*/) {}
+        void execute(gpu::graph::PassContext& /*context*/) {}
     };
 
-    render::RenderGraph graph{device};
+    gpu::graph::RenderGraph graph{device};
     ReadsUnwritten reader{.target = graph.import_texture(
                               "target", target, {.before = ResourceState::Undefined, .after = ResourceState::CopySrc})};
     graph.add_pass("Reader", reader);
@@ -487,15 +487,15 @@ TEST_CASE_FIXTURE(DeviceFixture, "Compile rejects reads before writes and transi
 }
 
 TEST_CASE_FIXTURE(DeviceFixture, "Transients are reused across frames and released when unused") {
-    rhi::Texture target = make_target(device);
+    gpu::Texture target = make_target(device);
     GradientPass gradient{device};
     UnusedPass unused;
     CopyPass copy{device};
-    render::RenderGraph graph{device};
+    gpu::graph::RenderGraph graph{device};
 
     build_frame(graph, gradient, unused, copy, target);
     REQUIRE(graph.execute().has_value());
-    const rhi::TextureHandle first = gradient.last_output();
+    const gpu::TextureHandle first = gradient.last_output();
     CHECK(graph.pooled_texture_count() == 1);
 
     build_frame(graph, gradient, unused, copy, target);
@@ -503,7 +503,7 @@ TEST_CASE_FIXTURE(DeviceFixture, "Transients are reused across frames and releas
     CHECK(gradient.last_output() == first); // same GPU texture, no new allocation
     CHECK(graph.pooled_texture_count() == 1);
 
-    for (uint64_t frame = 0; frame <= render::RenderGraph::k_transient_keep_frames; ++frame) {
+    for (uint64_t frame = 0; frame <= gpu::graph::RenderGraph::k_transient_keep_frames; ++frame) {
         graph.reset(); // frames without the gradient pass
     }
     CHECK(graph.pooled_texture_count() == 0);
@@ -514,11 +514,11 @@ TEST_CASE_FIXTURE(DeviceFixture, "Transients are reused across frames and releas
 // Tooling: Graphviz dump, validation of attachments and imported usages
 
 TEST_CASE_FIXTURE(DeviceFixture, "The Graphviz dump shows passes, resources, states and culling") {
-    rhi::Texture target = make_target(device);
+    gpu::Texture target = make_target(device);
     GradientPass gradient{device};
     UnusedPass unused;
     CopyPass copy{device};
-    render::RenderGraph graph{device};
+    gpu::graph::RenderGraph graph{device};
     build_frame(graph, gradient, unused, copy, target);
     REQUIRE(graph.compile().has_value());
 
@@ -536,12 +536,12 @@ TEST_CASE_FIXTURE(DeviceFixture, "The Graphviz dump shows passes, resources, sta
 }
 
 TEST_CASE_FIXTURE(DeviceFixture, "Graphviz names are escaped") {
-    render::RenderGraph graph{device};
+    gpu::graph::RenderGraph graph{device};
     struct Quoted {
-        void setup(render::PassBuilder& builder) {
+        void setup(gpu::graph::PassBuilder& builder) {
             (void)builder.create_buffer(R"dot(a "quoted" \ name)dot", {.size = 4});
         }
-        void execute(render::PassContext& /*context*/) {}
+        void execute(gpu::graph::PassContext& /*context*/) {}
     };
     Quoted quoted;
     graph.add_pass(R"(say "hi")", quoted);
@@ -553,28 +553,29 @@ TEST_CASE_FIXTURE(DeviceFixture, "Graphviz names are escaped") {
 TEST_CASE_FIXTURE(DeviceFixture,
                   "Compile rejects attachments of different sizes and imports without the needed usage") {
     struct TwoTargets {
-        render::TextureRef first;
-        render::TextureRef second;
-        void setup(render::PassBuilder& builder) {
+        gpu::graph::TextureRef first;
+        gpu::graph::TextureRef second;
+        void setup(gpu::graph::PassBuilder& builder) {
             builder.color_attachment({.texture = first});
             builder.color_attachment({.texture = second});
         }
-        void execute(render::PassContext& /*context*/) {}
+        void execute(gpu::graph::PassContext& /*context*/) {}
     };
-    rhi::Texture big = make_target(device);
-    rhi::Texture small = device
+    gpu::Texture big = make_target(device);
+    gpu::Texture small = device
                              .create_texture({.extent = {.width = 8, .height = 8},
-                                              .format = rhi::Format::RGBA8Unorm,
-                                              .usage = rhi::TextureUsage::ColorAttachment})
+                                              .format = gpu::Format::RGBA8Unorm,
+                                              .usage = gpu::TextureUsage::ColorAttachment})
                              .value();
-    rhi::Texture sampled_only = device
+    gpu::Texture sampled_only = device
                                     .create_texture({.extent = {.width = 8, .height = 8},
-                                                     .format = rhi::Format::RGBA8Unorm,
-                                                     .usage = rhi::TextureUsage::Sampled})
+                                                     .format = gpu::Format::RGBA8Unorm,
+                                                     .usage = gpu::TextureUsage::Sampled})
                                     .value();
-    const render::ImportedStates states{.before = ResourceState::Undefined, .after = ResourceState::ColorAttachment};
+    const gpu::graph::ImportedStates states{.before = ResourceState::Undefined,
+                                            .after = ResourceState::ColorAttachment};
 
-    render::RenderGraph graph{device};
+    gpu::graph::RenderGraph graph{device};
     TwoTargets mismatched{.first = graph.import_texture("big", big, states),
                           .second = graph.import_texture("small", small, states)};
     graph.add_pass("Two targets", mismatched);
@@ -601,45 +602,45 @@ namespace {
 
 // Clears one mip level of one layer to a gray level.
 struct ClearSubresource {
-    render::TextureRef texture;
+    gpu::graph::TextureRef texture;
     uint32_t mip_level = 0;
     uint32_t array_layer = 0;
     float shade = 0.0f;
 
-    void setup(render::PassBuilder& builder) {
+    void setup(gpu::graph::PassBuilder& builder) {
         builder.color_attachment({.texture = texture,
                                   .mip_level = mip_level,
                                   .array_layer = array_layer,
                                   .clear = {shade, shade, shade, 1.0f}});
     }
-    void execute(render::PassContext& /*context*/) {}
+    void execute(gpu::graph::PassContext& /*context*/) {}
 };
 
 // Shadow cascades: each pass renders one layer of a depth array the first one creates.
 struct CascadePass {
-    render::TextureRef* cascades = nullptr;
+    gpu::graph::TextureRef* cascades = nullptr;
     uint32_t layer = 0;
 
-    void setup(render::PassBuilder& builder) {
+    void setup(gpu::graph::PassBuilder& builder) {
         if (layer == 0) {
             *cascades = builder.create_texture(
                 "cascades",
-                {.extent = {.width = 32, .height = 32}, .array_layers = 4, .format = rhi::Format::D32Float});
+                {.extent = {.width = 32, .height = 32}, .array_layers = 4, .format = gpu::Format::D32Float});
         }
         builder.depth_attachment({.texture = *cascades, .array_layer = layer});
     }
-    void execute(render::PassContext& /*context*/) {}
+    void execute(gpu::graph::PassContext& /*context*/) {}
 };
 
 struct LightingPass {
-    render::TextureRef cascades;
-    render::TextureRef target;
+    gpu::graph::TextureRef cascades;
+    gpu::graph::TextureRef target;
 
-    void setup(render::PassBuilder& builder) {
+    void setup(gpu::graph::PassBuilder& builder) {
         builder.read(cascades);
         builder.color_attachment({.texture = target});
     }
-    void execute(render::PassContext& /*context*/) {}
+    void execute(gpu::graph::PassContext& /*context*/) {}
 };
 
 std::vector<GraphBarrier> to_vector(std::span<const GraphBarrier> barriers) {
@@ -649,9 +650,9 @@ std::vector<GraphBarrier> to_vector(std::span<const GraphBarrier> barriers) {
 } // namespace
 
 TEST_CASE_FIXTURE(DeviceFixture, "Layers written by separate passes are read behind one barrier") {
-    rhi::Texture target = make_target(device);
-    render::RenderGraph graph{device};
-    render::TextureRef cascades;
+    gpu::Texture target = make_target(device);
+    gpu::graph::RenderGraph graph{device};
+    gpu::graph::TextureRef cascades;
     std::array<CascadePass, 4> passes{};
     for (uint32_t layer = 0; layer < passes.size(); ++layer) {
         passes[layer] = {.cascades = &cascades, .layer = layer};
@@ -687,9 +688,9 @@ TEST_CASE_FIXTURE(DeviceFixture, "Layers written by separate passes are read beh
 }
 
 TEST_CASE_FIXTURE(DeviceFixture, "Reading an array with a layer nobody wrote is an error") {
-    rhi::Texture target = make_target(device);
-    render::RenderGraph graph{device};
-    render::TextureRef cascades;
+    gpu::Texture target = make_target(device);
+    gpu::graph::RenderGraph graph{device};
+    gpu::graph::TextureRef cascades;
     std::array<CascadePass, 3> passes{}; // of four layers
     for (uint32_t layer = 0; layer < passes.size(); ++layer) {
         passes[layer] = {.cascades = &cascades, .layer = layer};
@@ -707,26 +708,26 @@ TEST_CASE_FIXTURE(DeviceFixture, "Reading an array with a layer nobody wrote is 
 }
 
 TEST_CASE_FIXTURE(DeviceFixture, "A pass is culled when nobody needs the layer it renders") {
-    rhi::Texture target = make_target(device);
-    render::RenderGraph graph{device};
-    render::TextureRef layers;
+    gpu::Texture target = make_target(device);
+    gpu::graph::RenderGraph graph{device};
+    gpu::graph::TextureRef layers;
     struct FirstLayer {
-        render::TextureRef* layers;
-        void setup(render::PassBuilder& builder) {
+        gpu::graph::TextureRef* layers;
+        void setup(gpu::graph::PassBuilder& builder) {
             *layers = builder.create_texture(
                 "layers", {.extent = k_color_desc.extent, .array_layers = 2, .format = k_color_desc.format});
             builder.color_attachment({.texture = *layers, .array_layer = 0});
         }
-        void execute(render::PassContext& /*context*/) {}
+        void execute(gpu::graph::PassContext& /*context*/) {}
     };
     struct SecondLayerAndTarget { // executes because the target is imported
-        render::TextureRef layers;
-        render::TextureRef target;
-        void setup(render::PassBuilder& builder) {
+        gpu::graph::TextureRef layers;
+        gpu::graph::TextureRef target;
+        void setup(gpu::graph::PassBuilder& builder) {
             builder.color_attachment({.texture = layers, .array_layer = 1});
             builder.write(target, ResourceState::CopyDst);
         }
-        void execute(render::PassContext& /*context*/) {}
+        void execute(gpu::graph::PassContext& /*context*/) {}
     };
     FirstLayer first{.layers = &layers};
     graph.add_pass("First layer", first);
@@ -741,22 +742,22 @@ TEST_CASE_FIXTURE(DeviceFixture, "A pass is culled when nobody needs the layer i
 }
 
 TEST_CASE_FIXTURE(DeviceFixture, "Barriers merge only neighbours that come from the same state") {
-    rhi::Texture texture =
+    gpu::Texture texture =
         device
             .create_texture({.extent = {.width = 8, .height = 8},
                              .mip_levels = 3,
                              .array_layers = 3,
-                             .format = rhi::Format::RGBA8Unorm,
-                             .usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::CopySrc})
+                             .format = gpu::Format::RGBA8Unorm,
+                             .usage = gpu::TextureUsage::ColorAttachment | gpu::TextureUsage::CopySrc})
             .value();
-    render::RenderGraph graph{device};
-    const render::TextureRef ref =
+    gpu::graph::RenderGraph graph{device};
+    const gpu::graph::TextureRef ref =
         graph.import_texture("texture", texture, {.before = ResourceState::Undefined, .after = ResourceState::CopySrc});
     ClearSubresource clear{.texture = ref, .mip_level = 1, .array_layer = 1};
     graph.add_pass("Clear the middle", clear);
     REQUIRE(graph.compile().has_value());
 
-    const auto barrier = [&](ResourceState before, render::TextureRange range) {
+    const auto barrier = [&](ResourceState before, gpu::graph::TextureRange range) {
         return GraphBarrier{.kind = ResourceKind::Texture,
                             .resource = ref.index(),
                             .before = before,
@@ -778,18 +779,18 @@ TEST_CASE_FIXTURE(DeviceFixture, "Barriers merge only neighbours that come from 
 TEST_CASE_FIXTURE(DeviceFixture, "Every mip and layer rendered by its own pass, read back") {
     constexpr uint32_t k_layers = 3;
     constexpr core::Extent3D k_extent{.width = 16, .height = 8};
-    const uint32_t mips = rhi::full_mip_count(k_extent);
-    rhi::Texture texture =
+    const uint32_t mips = gpu::full_mip_count(k_extent);
+    gpu::Texture texture =
         device
             .create_texture({.extent = k_extent,
                              .mip_levels = mips,
                              .array_layers = k_layers,
-                             .format = rhi::Format::RGBA8Unorm,
-                             .usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::CopySrc})
+                             .format = gpu::Format::RGBA8Unorm,
+                             .usage = gpu::TextureUsage::ColorAttachment | gpu::TextureUsage::CopySrc})
             .value();
     const auto value = [](uint32_t mip, uint32_t layer) { return static_cast<uint8_t>(10 + 40 * layer + 5 * mip); };
-    render::RenderGraph graph{device};
-    const render::TextureRef ref =
+    gpu::graph::RenderGraph graph{device};
+    const gpu::graph::TextureRef ref =
         graph.import_texture("texture", texture, {.before = ResourceState::Undefined, .after = ResourceState::CopySrc});
     std::vector<ClearSubresource> passes;
     for (uint32_t layer = 0; layer < k_layers; ++layer) {
@@ -809,7 +810,7 @@ TEST_CASE_FIXTURE(DeviceFixture, "Every mip and layer rendered by its own pass, 
 
     for (uint32_t layer = 0; layer < k_layers; ++layer) {
         for (uint32_t mip = 0; mip < mips; ++mip) {
-            const core::Extent3D size = rhi::mip_extent(k_extent, mip);
+            const core::Extent3D size = gpu::mip_extent(k_extent, mip);
             const uint8_t shade = value(mip, layer);
             bytee::tests::check_image(
                 bytee::tests::read_rgba8(device, texture, ResourceState::CopySrc, mip, layer),
@@ -821,27 +822,28 @@ TEST_CASE_FIXTURE(DeviceFixture, "Every mip and layer rendered by its own pass, 
 
 TEST_CASE_FIXTURE(DeviceFixture, "Attachment sizes are compared at their mip levels") {
     struct TwoTargets {
-        render::TextureRef big;
-        render::TextureRef small;
+        gpu::graph::TextureRef big;
+        gpu::graph::TextureRef small;
         uint32_t big_mip = 0;
-        void setup(render::PassBuilder& builder) {
+        void setup(gpu::graph::PassBuilder& builder) {
             builder.color_attachment({.texture = big, .mip_level = big_mip});
             builder.color_attachment({.texture = small});
         }
-        void execute(render::PassContext& /*context*/) {}
+        void execute(gpu::graph::PassContext& /*context*/) {}
     };
     const auto make = [&](uint32_t size, uint32_t mips) {
         return device
             .create_texture({.extent = {.width = size, .height = size},
                              .mip_levels = mips,
-                             .format = rhi::Format::RGBA8Unorm,
-                             .usage = rhi::TextureUsage::ColorAttachment})
+                             .format = gpu::Format::RGBA8Unorm,
+                             .usage = gpu::TextureUsage::ColorAttachment})
             .value();
     };
-    rhi::Texture big = make(16, 2);
-    rhi::Texture small = make(8, 1);
-    const render::ImportedStates states{.before = ResourceState::Undefined, .after = ResourceState::ColorAttachment};
-    render::RenderGraph graph{device};
+    gpu::Texture big = make(16, 2);
+    gpu::Texture small = make(8, 1);
+    const gpu::graph::ImportedStates states{.before = ResourceState::Undefined,
+                                            .after = ResourceState::ColorAttachment};
+    gpu::graph::RenderGraph graph{device};
     for (const uint32_t mip : {0u, 1u}) {
         graph.reset();
         TwoTargets pass{.big = graph.import_texture("big", big, states),
@@ -853,20 +855,20 @@ TEST_CASE_FIXTURE(DeviceFixture, "Attachment sizes are compared at their mip lev
 }
 
 TEST_CASE_FIXTURE(DeviceFixture, "Mip levels of one layer keep their own barrier when their states differ") {
-    rhi::Texture texture =
+    gpu::Texture texture =
         device
             .create_texture({.extent = {.width = 8, .height = 8},
                              .mip_levels = 4,
-                             .format = rhi::Format::RGBA8Unorm,
-                             .usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::CopySrc})
+                             .format = gpu::Format::RGBA8Unorm,
+                             .usage = gpu::TextureUsage::ColorAttachment | gpu::TextureUsage::CopySrc})
             .value();
-    render::RenderGraph graph{device};
-    const render::TextureRef ref =
+    gpu::graph::RenderGraph graph{device};
+    const gpu::graph::TextureRef ref =
         graph.import_texture("texture", texture, {.before = ResourceState::Undefined, .after = ResourceState::CopySrc});
     ClearSubresource clear{.texture = ref, .mip_level = 1};
     graph.add_pass("Clear mip 1", clear);
     REQUIRE(graph.compile().has_value());
-    const auto barrier = [&](ResourceState before, render::TextureRange range) {
+    const auto barrier = [&](ResourceState before, gpu::graph::TextureRange range) {
         return GraphBarrier{.kind = ResourceKind::Texture,
                             .resource = ref.index(),
                             .before = before,
@@ -885,23 +887,23 @@ TEST_CASE_FIXTURE(DeviceFixture, "Mip levels of one layer keep their own barrier
 
 TEST_CASE_FIXTURE(DeviceFixture, "Depth layers rendered by separate passes, read back") {
     struct ClearDepthLayer {
-        render::TextureRef texture;
+        gpu::graph::TextureRef texture;
         uint32_t layer = 0;
-        void setup(render::PassBuilder& builder) {
+        void setup(gpu::graph::PassBuilder& builder) {
             builder.depth_attachment(
                 {.texture = texture, .array_layer = layer, .clear_depth = 0.25f * static_cast<float>(layer)});
         }
-        void execute(render::PassContext& /*context*/) {}
+        void execute(gpu::graph::PassContext& /*context*/) {}
     };
-    rhi::Texture texture =
+    gpu::Texture texture =
         device
             .create_texture({.extent = {.width = 16, .height = 16},
                              .array_layers = 4,
-                             .format = rhi::Format::D32Float,
-                             .usage = rhi::TextureUsage::DepthStencilAttachment | rhi::TextureUsage::CopySrc})
+                             .format = gpu::Format::D32Float,
+                             .usage = gpu::TextureUsage::DepthStencilAttachment | gpu::TextureUsage::CopySrc})
             .value();
-    render::RenderGraph graph{device};
-    const render::TextureRef ref = graph.import_texture(
+    gpu::graph::RenderGraph graph{device};
+    const gpu::graph::TextureRef ref = graph.import_texture(
         "cascades", texture, {.before = ResourceState::Undefined, .after = ResourceState::CopySrc});
     std::array<ClearDepthLayer, 4> passes{};
     for (uint32_t layer = 0; layer < passes.size(); ++layer) {

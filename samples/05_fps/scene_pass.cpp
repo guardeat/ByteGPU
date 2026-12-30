@@ -12,11 +12,9 @@
 
 namespace bytee::samples {
 
-namespace rhi = render::rhi;
-
 namespace {
 
-constexpr rhi::Format k_depth_format = rhi::Format::D32Float;
+constexpr gpu::Format k_depth_format = gpu::Format::D32Float;
 
 // Matches PushConstants in shaders/scene.glsl.
 struct ScenePushConstants {
@@ -27,9 +25,9 @@ struct ScenePushConstants {
     uint64_t instances = 0;
 };
 
-core::Result<rhi::GraphicsPipeline> create_pipeline(rhi::Device& device, rhi::Format color_format,
+core::Result<gpu::GraphicsPipeline> create_pipeline(gpu::Device& device, gpu::Format color_format,
                                                     std::span<const uint32_t> vertex,
-                                                    std::span<const uint32_t> fragment, rhi::CullMode cull,
+                                                    std::span<const uint32_t> fragment, gpu::CullMode cull,
                                                     std::string_view name) {
     const std::array color_formats{color_format};
     return device.create_graphics_pipeline({
@@ -45,18 +43,18 @@ core::Result<rhi::GraphicsPipeline> create_pipeline(rhi::Device& device, rhi::Fo
 
 } // namespace
 
-core::Result<ScenePass> create_scene_pass(rhi::Device& device, rhi::Format color_format, uint32_t frames_in_flight,
+core::Result<ScenePass> create_scene_pass(gpu::Device& device, gpu::Format color_format, uint32_t frames_in_flight,
                                           uint32_t max_spheres) {
     ScenePass pass;
     pass.device_ = &device;
-    core::Result<rhi::GraphicsPipeline> spheres = create_pipeline(device, color_format, shaders::sphere_vert,
-                                                                  shaders::sphere_frag, rhi::CullMode::Back, "spheres");
+    core::Result<gpu::GraphicsPipeline> spheres = create_pipeline(device, color_format, shaders::sphere_vert,
+                                                                  shaders::sphere_frag, gpu::CullMode::Back, "spheres");
     if (!spheres) {
         return std::move(spheres).error();
     }
     pass.sphere_pipeline_ = std::move(*spheres);
-    core::Result<rhi::GraphicsPipeline> ground = create_pipeline(device, color_format, shaders::ground_vert,
-                                                                 shaders::ground_frag, rhi::CullMode::None, "ground");
+    core::Result<gpu::GraphicsPipeline> ground = create_pipeline(device, color_format, shaders::ground_vert,
+                                                                 shaders::ground_frag, gpu::CullMode::None, "ground");
     if (!ground) {
         return std::move(ground).error();
     }
@@ -64,10 +62,10 @@ core::Result<ScenePass> create_scene_pass(rhi::Device& device, rhi::Format color
     BYTEE_TRY(pass.create_sphere_mesh(24, 32));
 
     for (uint32_t i = 0; i < frames_in_flight; ++i) {
-        core::Result<rhi::Buffer> instances =
+        core::Result<gpu::Buffer> instances =
             device.create_buffer({.size = uint64_t{max_spheres} * sizeof(ScenePass::GpuSphere),
-                                  .usage = rhi::BufferUsage::Storage,
-                                  .memory = rhi::MemoryLocation::Upload,
+                                  .usage = gpu::BufferUsage::Storage,
+                                  .memory = gpu::MemoryLocation::Upload,
                                   .debug_name = "sphere instances"});
         if (!instances) {
             return std::move(instances).error();
@@ -102,13 +100,13 @@ core::Result<void> ScenePass::create_sphere_mesh(uint32_t stacks, uint32_t slice
         }
     }
 
-    core::Result<rhi::Buffer> position_buffer =
+    core::Result<gpu::Buffer> position_buffer =
         device_->create_buffer({.size = positions.size() * sizeof(Vec3),
-                                .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::CopyDst,
+                                .usage = gpu::BufferUsage::Storage | gpu::BufferUsage::CopyDst,
                                 .debug_name = "sphere positions"});
-    core::Result<rhi::Buffer> index_buffer =
+    core::Result<gpu::Buffer> index_buffer =
         device_->create_buffer({.size = indices.size() * sizeof(uint16_t),
-                                .usage = rhi::BufferUsage::Index | rhi::BufferUsage::CopyDst,
+                                .usage = gpu::BufferUsage::Index | gpu::BufferUsage::CopyDst,
                                 .debug_name = "sphere indices"});
     if (!position_buffer || !index_buffer) {
         return (!position_buffer ? position_buffer.error() : index_buffer.error());
@@ -121,16 +119,16 @@ core::Result<void> ScenePass::create_sphere_mesh(uint32_t stacks, uint32_t slice
     return {};
 }
 
-void ScenePass::setup(render::PassBuilder& builder) {
+void ScenePass::setup(gpu::graph::PassBuilder& builder) {
     const core::Extent3D extent = builder.desc(target_).extent;
     depth_ = builder.create_texture("depth", {.extent = extent, .format = k_depth_format});
     builder.color_attachment({.texture = target_, .clear = k_sky});
-    builder.depth_attachment({.texture = depth_, .store = rhi::StoreOp::DontCare}); // only needed during the pass
+    builder.depth_attachment({.texture = depth_, .store = gpu::StoreOp::DontCare}); // only needed during the pass
 }
 
-void ScenePass::execute(render::PassContext& context) {
+void ScenePass::execute(gpu::graph::PassContext& context) {
     // This frame's sphere data, in the shader's layout.
-    const rhi::Buffer& instances = instance_buffers_[frame_index_];
+    const gpu::Buffer& instances = instance_buffers_[frame_index_];
     frame_index_ = (frame_index_ + 1) % static_cast<uint32_t>(instance_buffers_.size());
     staging_.clear();
     for (const Sphere& sphere : spheres_.first(std::min(spheres_.size(), staging_.capacity()))) {
@@ -145,14 +143,14 @@ void ScenePass::execute(render::PassContext& context) {
         .mesh = device_->info(mesh_positions_).device_address,
         .instances = device_->info(instances).device_address,
     };
-    rhi::CommandList& commands = context.commands();
+    gpu::CommandList& commands = context.commands();
     commands.bind_pipeline(ground_pipeline_);
     commands.push_constants(constants);
     commands.draw(6);
     if (has_spheres) {
         commands.bind_pipeline(sphere_pipeline_);
         commands.push_constants(constants);
-        commands.bind_index_buffer(mesh_indices_, 0, rhi::IndexType::Uint16);
+        commands.bind_index_buffer(mesh_indices_, 0, gpu::IndexType::Uint16);
         commands.draw_indexed(mesh_index_count_, static_cast<uint32_t>(staging_.size()));
     }
 }

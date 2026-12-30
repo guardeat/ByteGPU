@@ -1,4 +1,4 @@
-# Compiler setup shared by every ByteRender target: language level, warnings, LTO, sanitizers, formatting.
+# Compiler setup shared by every ByteGPU target: language level, warnings, LTO, sanitizers, formatting.
 
 include(CheckIPOSupported)
 
@@ -10,7 +10,7 @@ if(BYTEE_LTO)
     endif()
 endif()
 
-# C++23, warnings (as errors unless disabled) and LTO for any ByteRender-owned target (libraries, samples, tests).
+# C++23, warnings (as errors unless disabled) and LTO for any ByteGPU-owned target (libraries, samples, tests).
 function(bytee_configure_target target)
     target_compile_features(${target} PUBLIC cxx_std_23)
     set_target_properties(${target} PROPERTIES CXX_EXTENSIONS OFF)
@@ -65,7 +65,7 @@ function(bytee_configure_library target export_id)
             PRIVATE BYTEE_${export_id}_BUILDING=1
         )
         if(MSVC)
-            # C4251 / C4275: exported classes with standard library members or bases. Harmless here: ByteRender and its
+            # C4251 / C4275: exported classes with standard library members or bases. Harmless here: ByteGPU and its
             # users are always built together, with the same compiler and runtime.
             target_compile_options(${target} PUBLIC /wd4251 /wd4275)
         endif()

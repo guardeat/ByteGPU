@@ -19,8 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace render = bytee::render;
-namespace rhi = bytee::render::rhi;
+namespace gpu = bytee::gpu;
 namespace samples = bytee::samples;
 using bytee::tests::DeviceFixture;
 using bytee::tests::Rgba8;
@@ -133,15 +132,15 @@ Expected expected_at(std::span<const Box> boxes, const samples::ShadowFrame& fra
 
 TEST_CASE_FIXTURE(DeviceFixture, "Cascaded shadow maps agree with ray-traced shadows") {
     const std::vector<Box> boxes = samples::make_box_scene();
-    auto renderer = samples::create_shadow_renderer(device, rhi::Format::RGBA8Unorm, 1, boxes);
+    auto renderer = samples::create_shadow_renderer(device, gpu::Format::RGBA8Unorm, 1, boxes);
     REQUIRE_MESSAGE(renderer.has_value(), bytee::tests::error_text(renderer));
-    rhi::Texture target = device
+    gpu::Texture target = device
                               .create_texture({.extent = {.width = k_width, .height = k_height},
-                                               .format = rhi::Format::RGBA8Unorm,
-                                               .usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::CopySrc,
+                                               .format = gpu::Format::RGBA8Unorm,
+                                               .usage = gpu::TextureUsage::ColorAttachment | gpu::TextureUsage::CopySrc,
                                                .debug_name = "sun visibility"})
                               .value();
-    render::RenderGraph graph{device};
+    gpu::graph::RenderGraph graph{device};
 
     struct View {
         Vec3 position;
@@ -162,13 +161,13 @@ TEST_CASE_FIXTURE(DeviceFixture, "Cascaded shadow maps agree with ray-traced sha
             .view = samples::ShadowView::SunVisibility,
         };
         graph.reset();
-        const render::TextureRef ref = graph.import_texture(
-            "target", target, {.before = rhi::ResourceState::Undefined, .after = rhi::ResourceState::CopySrc});
+        const gpu::graph::TextureRef ref = graph.import_texture(
+            "target", target, {.before = gpu::ResourceState::Undefined, .after = gpu::ResourceState::CopySrc});
         const auto added = renderer->add_passes(graph, ref, frame);
         REQUIRE_MESSAGE(added.has_value(), bytee::tests::error_text(added));
         const auto done = graph.execute();
         REQUIRE_MESSAGE(done.has_value(), bytee::tests::error_text(done));
-        const Rgba8Image image = bytee::tests::read_rgba8(device, target, rhi::ResourceState::CopySrc);
+        const Rgba8Image image = bytee::tests::read_rgba8(device, target, gpu::ResourceState::CopySrc);
 
         const auto cascades = samples::fit_cascades(frame.camera, frame.to_sun, frame.cascades);
         std::size_t lit = 0;

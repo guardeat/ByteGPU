@@ -1,10 +1,10 @@
 #pragma once
 
-// Minimal GLFW window for the samples: owns GLFW, describes itself as an rhi::NativeWindow. Not part of the engine.
+// Minimal GLFW window for the samples: owns GLFW, describes itself as an gpu::NativeWindow. Not part of the engine.
 
 #include <bytee/core/result.hpp>
 #include <bytee/core/types.hpp>
-#include <bytee/render/rhi/native_window.hpp>
+#include <bytee/gpu/native_window.hpp>
 
 #include <cstdint>
 #include <string_view>
@@ -50,7 +50,7 @@ public:
     SampleWindow(const SampleWindow&) = delete;
     SampleWindow& operator=(const SampleWindow&) = delete;
 
-    [[nodiscard]] render::rhi::NativeWindow native() const;
+    [[nodiscard]] gpu::NativeWindow native() const;
     [[nodiscard]] core::Extent2D framebuffer_extent() const; // pixels (differs from points on HiDPI screens)
     [[nodiscard]] bool should_close() const;
     void poll_events() const;

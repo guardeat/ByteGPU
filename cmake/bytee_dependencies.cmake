@@ -27,7 +27,7 @@ endfunction()
 
 # Vulkan backend: Vulkan-Headers + volk + Vulkan Memory Allocator (headers only; the volk and VMA implementations are
 # compiled by the backend itself).
-# Private to byte::rhi: never propagated to consumers' include paths.
+# Private to bytee::gpu: never propagated to consumers' include paths.
 function(bytee_fetch_vulkan)
     if(TARGET bytee_vulkan_dependencies)
         return()
@@ -97,7 +97,7 @@ function(bytee_fetch_glfw)
     endif()
 endfunction()
 
-# Dear ImGui: debug UI for the samples only, with its GLFW input backend (ByteRender renders the draw data itself, see
+# Dear ImGui: debug UI for the samples only, with its GLFW input backend (ByteGPU renders the draw data itself, see
 # samples/common/imgui_pass). Pinned to the last release before the 1.92 texture rework; third-party code compiles
 # without warnings output, and its headers are SYSTEM includes.
 function(bytee_fetch_imgui)

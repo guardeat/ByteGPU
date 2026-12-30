@@ -7,14 +7,14 @@
 
 #include <vector>
 
-namespace rhi = bytee::render::rhi;
+namespace gpu = bytee::gpu;
 using bytee::tests::DeviceFixture;
 
 using bytee::tests::GpuGate;
 using bytee::tests::live_allocations;
 
 TEST_CASE_FIXTURE(DeviceFixture, "Command contexts are recycled once their work completes") {
-    rhi::detail::DeviceImpl& impl = *rhi::get_impl(device);
+    gpu::detail::DeviceImpl& impl = *gpu::get_impl(device);
     for (int i = 0; i < 10; ++i) {
         auto done = device.submit(device.begin_commands().value());
         REQUIRE(done.has_value());
@@ -31,17 +31,17 @@ TEST_CASE_FIXTURE(DeviceFixture, "Command contexts are recycled once their work 
 }
 
 TEST_CASE_FIXTURE(DeviceFixture, "A submitted context is not reused until its work completes") {
-    rhi::detail::DeviceImpl& impl = *rhi::get_impl(device);
+    gpu::detail::DeviceImpl& impl = *gpu::get_impl(device);
     GpuGate gate{impl};
 
     auto first = device.begin_commands();
     REQUIRE(first.has_value());
-    const rhi::detail::CommandContext* submitted_context = rhi::get_context(*first);
+    const gpu::detail::CommandContext* submitted_context = gpu::get_context(*first);
     REQUIRE(device.submit(std::move(*first)).has_value()); // queued behind the gate: still in flight
 
     auto second = device.begin_commands();
     REQUIRE(second.has_value());
-    CHECK(rhi::get_context(*second) != submitted_context); // in flight: must not be recycled
+    CHECK(gpu::get_context(*second) != submitted_context); // in flight: must not be recycled
     REQUIRE(device.submit(std::move(*second)).has_value());
     CHECK(impl.contexts.all.size() == 2);
 
@@ -53,9 +53,9 @@ TEST_CASE_FIXTURE(DeviceFixture, "A submitted context is not reused until its wo
 }
 
 TEST_CASE_FIXTURE(DeviceFixture, "Upload staging buffers are freed after the copy completes") {
-    rhi::detail::DeviceImpl& impl = *rhi::get_impl(device);
-    rhi::Buffer target =
-        device.create_buffer({.size = 1 << 16, .usage = rhi::BufferUsage::CopyDst, .debug_name = "target"}).value();
+    gpu::detail::DeviceImpl& impl = *gpu::get_impl(device);
+    gpu::Buffer target =
+        device.create_buffer({.size = 1 << 16, .usage = gpu::BufferUsage::CopyDst, .debug_name = "target"}).value();
     const uint32_t baseline = live_allocations(impl);
 
     const std::vector<std::byte> data(1 << 16, std::byte{0x5A});

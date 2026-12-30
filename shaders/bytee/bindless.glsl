@@ -1,7 +1,7 @@
-// ByteRender bindless resources (architecture §7). Include with:
+// ByteGPU bindless resources (architecture §7). Include with:
 //   #extension GL_GOOGLE_include_directive : require
 //   #include "bytee/bindless.glsl"
-// Indices come from rhi::bindless_index(texture / sampler), usually through push constants.
+// Indices come from gpu::bindless_index(texture / sampler), usually through push constants.
 #ifndef BYTEE_BINDLESS_GLSL
 #define BYTEE_BINDLESS_GLSL
 
@@ -59,8 +59,8 @@ float bytee_sample_2d_array_shadow(uint texture_index, uint sampler_index, vec2 
                        vec4(uv, float(layer), reference), vec2(0.0), vec2(0.0));
 }
 
-// Cube textures, by direction in ByteRender's right-handed world (any length). The hardware lookup is left-handed: it
-// would mirror the faces, so the direction is converted here (faces: rhi::CubeFace).
+// Cube textures, by direction in ByteGPU's right-handed world (any length). The hardware lookup is left-handed: it
+// would mirror the faces, so the direction is converted here (faces: gpu::CubeFace).
 vec3 bytee_cube_lookup(vec3 direction) {
     return vec3(direction.xy, -direction.z);
 }

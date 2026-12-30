@@ -9,11 +9,9 @@
 
 namespace bytee::samples {
 
-namespace rhi = render::rhi;
-
 namespace {
 
-constexpr rhi::Format k_depth_format = rhi::Format::D32Float;
+constexpr gpu::Format k_depth_format = gpu::Format::D32Float;
 constexpr uint32_t k_vertices_per_box = 36;
 
 // Matches Frame in shaders/shadows.glsl.
@@ -38,16 +36,16 @@ struct ShadowPushConstants {
 
 } // namespace
 
-core::Result<ShadowRenderer> create_shadow_renderer(rhi::Device& device, rhi::Format color_format,
+core::Result<ShadowRenderer> create_shadow_renderer(gpu::Device& device, gpu::Format color_format,
                                                     uint32_t frames_in_flight, std::span<const Box> boxes) {
     ShadowRenderer renderer;
     renderer.device_ = &device;
     BYTEE_TRY(renderer.create_pipelines(color_format));
 
-    core::Result<rhi::Sampler> sampler = device.create_sampler({
-        .address_u = rhi::AddressMode::ClampToEdge,
-        .address_v = rhi::AddressMode::ClampToEdge,
-        .compare = rhi::CompareOp::GreaterOrEqual, // reverse-Z: at least as near to the sun as the stored surface
+    core::Result<gpu::Sampler> sampler = device.create_sampler({
+        .address_u = gpu::AddressMode::ClampToEdge,
+        .address_v = gpu::AddressMode::ClampToEdge,
+        .compare = gpu::CompareOp::GreaterOrEqual, // reverse-Z: at least as near to the sun as the stored surface
         .debug_name = "shadow sampler",
     });
     if (!sampler) {
@@ -55,9 +53,9 @@ core::Result<ShadowRenderer> create_shadow_renderer(rhi::Device& device, rhi::Fo
     }
     renderer.shadow_sampler_ = std::move(*sampler);
 
-    core::Result<rhi::Buffer> box_buffer =
+    core::Result<gpu::Buffer> box_buffer =
         device.create_buffer({.size = boxes.size_bytes(),
-                              .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::CopyDst,
+                              .usage = gpu::BufferUsage::Storage | gpu::BufferUsage::CopyDst,
                               .debug_name = "boxes"});
     if (!box_buffer) {
         return std::move(box_buffer).error();
@@ -67,9 +65,9 @@ core::Result<ShadowRenderer> create_shadow_renderer(rhi::Device& device, rhi::Fo
     renderer.box_count_ = static_cast<uint32_t>(boxes.size());
 
     for (uint32_t i = 0; i < frames_in_flight; ++i) {
-        core::Result<rhi::Buffer> constants = device.create_buffer({.size = sizeof(FrameConstants),
-                                                                    .usage = rhi::BufferUsage::Storage,
-                                                                    .memory = rhi::MemoryLocation::Upload,
+        core::Result<gpu::Buffer> constants = device.create_buffer({.size = sizeof(FrameConstants),
+                                                                    .usage = gpu::BufferUsage::Storage,
+                                                                    .memory = gpu::MemoryLocation::Upload,
                                                                     .debug_name = "frame constants"});
         if (!constants) {
             return std::move(constants).error();
@@ -79,11 +77,11 @@ core::Result<ShadowRenderer> create_shadow_renderer(rhi::Device& device, rhi::Fo
     return renderer;
 }
 
-core::Result<void> ShadowRenderer::create_pipelines(rhi::Format color_format) {
-    core::Result<rhi::GraphicsPipeline> shadow = device_->create_graphics_pipeline({
+core::Result<void> ShadowRenderer::create_pipelines(gpu::Format color_format) {
+    core::Result<gpu::GraphicsPipeline> shadow = device_->create_graphics_pipeline({
         .vertex = {.spirv = shaders::shadow_vert},
         .depth_format = k_depth_format,
-        .cull = rhi::CullMode::Back,
+        .cull = gpu::CullMode::Back,
         .depth = {.test = true, .write = true, .bias = {.constant = 8.0f, .slope = 2.0f}, .clamp = true},
         .debug_name = "shadow map",
     });
@@ -91,12 +89,12 @@ core::Result<void> ShadowRenderer::create_pipelines(rhi::Format color_format) {
         return std::move(shadow).error();
     }
     const std::array color_formats{color_format};
-    core::Result<rhi::GraphicsPipeline> lighting = device_->create_graphics_pipeline({
+    core::Result<gpu::GraphicsPipeline> lighting = device_->create_graphics_pipeline({
         .vertex = {.spirv = shaders::lit_vert},
         .fragment = {.spirv = shaders::lit_frag},
         .color_formats = color_formats,
         .depth_format = k_depth_format,
-        .cull = rhi::CullMode::Back,
+        .cull = gpu::CullMode::Back,
         .depth = {.test = true, .write = true},
         .debug_name = "lighting",
     });
@@ -108,7 +106,7 @@ core::Result<void> ShadowRenderer::create_pipelines(rhi::Format color_format) {
     return {};
 }
 
-core::Result<void> ShadowRenderer::add_passes(render::RenderGraph& graph, render::TextureRef target,
+core::Result<void> ShadowRenderer::add_passes(gpu::graph::RenderGraph& graph, gpu::graph::TextureRef target,
                                               const ShadowFrame& frame) {
     const Camera& camera = frame.camera;
     const FrameConstants constants{
@@ -134,18 +132,18 @@ core::Result<void> ShadowRenderer::add_passes(render::RenderGraph& graph, render
     return {};
 }
 
-void ShadowRenderer::draw_boxes(rhi::CommandList& commands, uint32_t cascade, uint32_t shadow_map) const {
+void ShadowRenderer::draw_boxes(gpu::CommandList& commands, uint32_t cascade, uint32_t shadow_map) const {
     commands.push_constants(ShadowPushConstants{
         .frame = device_->info(frame_buffers_[frame_index_]).device_address,
         .boxes = device_->info(boxes_).device_address,
         .cascade = cascade,
         .shadow_map = shadow_map,
-        .shadow_sampler = rhi::bindless_index(shadow_sampler_),
+        .shadow_sampler = gpu::bindless_index(shadow_sampler_),
     });
     commands.draw(k_vertices_per_box, box_count_);
 }
 
-void ShadowRenderer::CascadePass::setup(render::PassBuilder& builder) {
+void ShadowRenderer::CascadePass::setup(gpu::graph::PassBuilder& builder) {
     if (index_ == 0) {
         renderer_->cascades_ = builder.create_texture(
             "cascades", {.extent = {.width = renderer_->resolution_, .height = renderer_->resolution_},
@@ -155,22 +153,22 @@ void ShadowRenderer::CascadePass::setup(render::PassBuilder& builder) {
     builder.depth_attachment({.texture = renderer_->cascades_, .array_layer = index_});
 }
 
-void ShadowRenderer::CascadePass::execute(render::PassContext& context) {
+void ShadowRenderer::CascadePass::execute(gpu::graph::PassContext& context) {
     context.commands().bind_pipeline(renderer_->shadow_pipeline_);
     renderer_->draw_boxes(context.commands(), index_, 0);
 }
 
-void ShadowRenderer::LightingPass::setup(render::PassBuilder& builder) {
-    const render::TextureRef depth =
+void ShadowRenderer::LightingPass::setup(gpu::graph::PassBuilder& builder) {
+    const gpu::graph::TextureRef depth =
         builder.create_texture("depth", {.extent = builder.desc(target_).extent, .format = k_depth_format});
     builder.read(renderer_->cascades_);
     builder.color_attachment({.texture = target_, .clear = k_sky});
-    builder.depth_attachment({.texture = depth, .store = rhi::StoreOp::DontCare}); // only needed during the pass
+    builder.depth_attachment({.texture = depth, .store = gpu::StoreOp::DontCare}); // only needed during the pass
 }
 
-void ShadowRenderer::LightingPass::execute(render::PassContext& context) {
+void ShadowRenderer::LightingPass::execute(gpu::graph::PassContext& context) {
     context.commands().bind_pipeline(renderer_->lighting_pipeline_);
-    renderer_->draw_boxes(context.commands(), 0, rhi::bindless_index(context.texture(renderer_->cascades_)));
+    renderer_->draw_boxes(context.commands(), 0, gpu::bindless_index(context.texture(renderer_->cascades_)));
 }
 
 } // namespace bytee::samples

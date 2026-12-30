@@ -7,7 +7,7 @@
 #include "cascades.hpp"
 
 #include <bytee/core/result.hpp>
-#include <bytee/render/graph/render_graph.hpp>
+#include <bytee/gpu/graph/render_graph.hpp>
 
 #include <array>
 #include <cstdint>
@@ -42,60 +42,58 @@ private:
             : renderer_(&renderer)
             , index_(index) {}
 
-        void setup(render::PassBuilder& builder);
-        void execute(render::PassContext& context);
+        void setup(gpu::graph::PassBuilder& builder);
+        void execute(gpu::graph::PassContext& context);
     };
 
     class LightingPass {
     private:
         ShadowRenderer* renderer_ = nullptr;
-        render::TextureRef target_;
+        gpu::graph::TextureRef target_;
 
     public:
         LightingPass() noexcept = default;
-        LightingPass(ShadowRenderer& renderer, render::TextureRef target) noexcept
+        LightingPass(ShadowRenderer& renderer, gpu::graph::TextureRef target) noexcept
             : renderer_(&renderer)
             , target_(target) {}
 
-        void setup(render::PassBuilder& builder);
-        void execute(render::PassContext& context);
+        void setup(gpu::graph::PassBuilder& builder);
+        void execute(gpu::graph::PassContext& context);
     };
 
-    render::rhi::Device* device_ = nullptr;
-    render::rhi::GraphicsPipeline shadow_pipeline_;
-    render::rhi::GraphicsPipeline lighting_pipeline_;
-    render::rhi::Sampler shadow_sampler_;
-    render::rhi::Buffer boxes_;
+    gpu::Device* device_ = nullptr;
+    gpu::GraphicsPipeline shadow_pipeline_;
+    gpu::GraphicsPipeline lighting_pipeline_;
+    gpu::Sampler shadow_sampler_;
+    gpu::Buffer boxes_;
     uint32_t box_count_ = 0;
-    std::vector<render::rhi::Buffer> frame_buffers_; // ring, one per frame in flight
+    std::vector<gpu::Buffer> frame_buffers_; // ring, one per frame in flight
     uint32_t frame_index_ = 0;
 
     // The frame being recorded.
     uint32_t resolution_ = 0;
-    render::TextureRef cascades_;
+    gpu::graph::TextureRef cascades_;
     std::array<CascadePass, k_cascade_count> cascade_passes_;
     LightingPass lighting_pass_;
 
 public:
-    static constexpr render::rhi::ClearColor k_sky{0.55f, 0.72f, 0.92f, 1.0f}; // linear
+    static constexpr gpu::ClearColor k_sky{0.55f, 0.72f, 0.92f, 1.0f}; // linear
 
     // Uploads the frame's constants and adds the passes; the graph must record before the next call.
-    [[nodiscard]] core::Result<void> add_passes(render::RenderGraph& graph, render::TextureRef target,
+    [[nodiscard]] core::Result<void> add_passes(gpu::graph::RenderGraph& graph, gpu::graph::TextureRef target,
                                                 const ShadowFrame& frame);
 
 private:
-    friend core::Result<ShadowRenderer> create_shadow_renderer(render::rhi::Device& device,
-                                                               render::rhi::Format color_format,
+    friend core::Result<ShadowRenderer> create_shadow_renderer(gpu::Device& device, gpu::Format color_format,
                                                                uint32_t frames_in_flight, std::span<const Box> boxes);
 
     ShadowRenderer() noexcept = default;
 
-    [[nodiscard]] core::Result<void> create_pipelines(render::rhi::Format color_format);
-    void draw_boxes(render::rhi::CommandList& commands, uint32_t cascade, uint32_t shadow_map) const;
+    [[nodiscard]] core::Result<void> create_pipelines(gpu::Format color_format);
+    void draw_boxes(gpu::CommandList& commands, uint32_t cascade, uint32_t shadow_map) const;
 };
 
-[[nodiscard]] core::Result<ShadowRenderer> create_shadow_renderer(render::rhi::Device& device,
-                                                                  render::rhi::Format color_format,
+[[nodiscard]] core::Result<ShadowRenderer> create_shadow_renderer(gpu::Device& device, gpu::Format color_format,
                                                                   uint32_t frames_in_flight,
                                                                   std::span<const Box> boxes);
 

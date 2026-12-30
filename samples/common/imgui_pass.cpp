@@ -12,8 +12,6 @@
 
 namespace bytee::samples {
 
-namespace rhi = render::rhi;
-
 namespace {
 
 struct ImGuiPushConstants {
@@ -26,17 +24,17 @@ struct ImGuiPushConstants {
 
 } // namespace
 
-core::Result<ImGuiPass> create_imgui_pass(rhi::Device& device, rhi::Format color_format, uint32_t frames_in_flight) {
+core::Result<ImGuiPass> create_imgui_pass(gpu::Device& device, gpu::Format color_format, uint32_t frames_in_flight) {
     ImGuiPass pass;
     pass.device_ = &device;
     pass.frames_.resize(frames_in_flight);
 
     const std::array color_formats{color_format};
-    core::Result<rhi::GraphicsPipeline> pipeline = device.create_graphics_pipeline({
+    core::Result<gpu::GraphicsPipeline> pipeline = device.create_graphics_pipeline({
         .vertex = {.spirv = shaders::imgui_vert},
         .fragment = {.spirv = shaders::imgui_frag},
         .color_formats = color_formats,
-        .blend = rhi::BlendMode::AlphaBlend,
+        .blend = gpu::BlendMode::AlphaBlend,
         .debug_name = "imgui",
     });
     if (!pipeline) {
@@ -44,8 +42,8 @@ core::Result<ImGuiPass> create_imgui_pass(rhi::Device& device, rhi::Format color
     }
     pass.pipeline_ = std::move(*pipeline);
 
-    core::Result<rhi::Sampler> sampler = device.create_sampler({.address_u = rhi::AddressMode::ClampToEdge,
-                                                                .address_v = rhi::AddressMode::ClampToEdge,
+    core::Result<gpu::Sampler> sampler = device.create_sampler({.address_u = gpu::AddressMode::ClampToEdge,
+                                                                .address_v = gpu::AddressMode::ClampToEdge,
                                                                 .debug_name = "imgui"});
     if (!sampler) {
         return std::move(sampler).error();
@@ -60,10 +58,10 @@ core::Result<ImGuiPass> create_imgui_pass(rhi::Device& device, rhi::Format color
     int width = 0;
     int height = 0;
     io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
-    core::Result<rhi::Texture> font_atlas = device.create_texture({
+    core::Result<gpu::Texture> font_atlas = device.create_texture({
         .extent = {.width = static_cast<uint32_t>(width), .height = static_cast<uint32_t>(height)},
-        .format = rhi::Format::RGBA8Unorm,
-        .usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::CopyDst,
+        .format = gpu::Format::RGBA8Unorm,
+        .usage = gpu::TextureUsage::Sampled | gpu::TextureUsage::CopyDst,
         .debug_name = "imgui font atlas",
     });
     if (!font_atlas) {
@@ -73,15 +71,15 @@ core::Result<ImGuiPass> create_imgui_pass(rhi::Device& device, rhi::Format color
                                             static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4};
     BYTEE_TRY(device.upload(*font_atlas, texels, {})); // ends in ShaderRead
     pass.font_atlas_ = std::move(*font_atlas);
-    io.Fonts->SetTexID(static_cast<ImTextureID>(rhi::bindless_index(pass.font_atlas_)));
+    io.Fonts->SetTexID(static_cast<ImTextureID>(gpu::bindless_index(pass.font_atlas_)));
     return pass;
 }
 
-void ImGuiPass::setup(render::PassBuilder& builder) {
-    builder.color_attachment({.texture = target_, .load = rhi::LoadOp::Load}); // drawn over what is there
+void ImGuiPass::setup(gpu::graph::PassBuilder& builder) {
+    builder.color_attachment({.texture = target_, .load = gpu::LoadOp::Load}); // drawn over what is there
 }
 
-void ImGuiPass::execute(render::PassContext& context) {
+void ImGuiPass::execute(gpu::graph::PassContext& context) {
     const ImDrawData* draw_data = ImGui::GetDrawData();
     if (draw_data == nullptr || draw_data->TotalVtxCount == 0) {
         return;
@@ -92,8 +90,8 @@ void ImGuiPass::execute(render::PassContext& context) {
     frame_index_ = (frame_index_ + 1) % static_cast<uint32_t>(frames_.size());
     const uint64_t vertex_bytes = static_cast<uint64_t>(draw_data->TotalVtxCount) * sizeof(ImDrawVert);
     const uint64_t index_bytes = static_cast<uint64_t>(draw_data->TotalIdxCount) * sizeof(ImDrawIdx);
-    if (!reserve(frame.vertices, vertex_bytes, rhi::BufferUsage::Storage) ||
-        !reserve(frame.indices, index_bytes, rhi::BufferUsage::Index)) {
+    if (!reserve(frame.vertices, vertex_bytes, gpu::BufferUsage::Storage) ||
+        !reserve(frame.indices, index_bytes, gpu::BufferUsage::Index)) {
         return; // out of memory: skip the UI this frame
     }
     uint64_t vertex_offset = 0;
@@ -118,13 +116,13 @@ void ImGuiPass::execute(render::PassContext& context) {
         .scale = {2.0f / size.x, -2.0f / size.y},
         .translate = {-1.0f - position.x * 2.0f / size.x, 1.0f + position.y * 2.0f / size.y},
         .vertices = device_->info(frame.vertices).device_address,
-        .sampler_index = rhi::bindless_index(sampler_),
+        .sampler_index = gpu::bindless_index(sampler_),
     };
 
-    rhi::CommandList& commands = context.commands();
+    gpu::CommandList& commands = context.commands();
     commands.bind_pipeline(pipeline_);
     commands.bind_index_buffer(frame.indices, 0,
-                               sizeof(ImDrawIdx) == 2 ? rhi::IndexType::Uint16 : rhi::IndexType::Uint32);
+                               sizeof(ImDrawIdx) == 2 ? gpu::IndexType::Uint16 : gpu::IndexType::Uint32);
 
     // Clip rectangles are in display coordinates; scissors in framebuffer pixels.
     const core::Extent3D target = context.desc(target_).extent;
@@ -157,13 +155,13 @@ void ImGuiPass::execute(render::PassContext& context) {
     }
 }
 
-core::Result<void> ImGuiPass::reserve(rhi::Buffer& buffer, uint64_t size, core::Flags<rhi::BufferUsage> usage) {
+core::Result<void> ImGuiPass::reserve(gpu::Buffer& buffer, uint64_t size, core::Flags<gpu::BufferUsage> usage) {
     if (buffer.is_valid() && device_->info(buffer).size >= size) {
         return {};
     }
-    core::Result<rhi::Buffer> grown = device_->create_buffer({.size = std::max<uint64_t>(size * 2, 64 * 1024),
+    core::Result<gpu::Buffer> grown = device_->create_buffer({.size = std::max<uint64_t>(size * 2, 64 * 1024),
                                                               .usage = usage,
-                                                              .memory = rhi::MemoryLocation::Upload,
+                                                              .memory = gpu::MemoryLocation::Upload,
                                                               .debug_name = "imgui geometry"});
     if (!grown) {
         return std::move(grown).error();

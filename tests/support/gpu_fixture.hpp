@@ -6,7 +6,7 @@
 #include "support/capture_log_sink.hpp"
 #include "support/error_text.hpp"
 
-#include <bytee/render/rhi/instance_factory.hpp>
+#include <bytee/gpu/instance_factory.hpp>
 
 #include <doctest/doctest.h>
 
@@ -21,8 +21,8 @@ struct GpuFixture {
     GpuFixture& operator=(const GpuFixture&) = delete;
     ~GpuFixture() { CHECK_MESSAGE(sink.problems().empty(), sink.problems()); }
 
-    [[nodiscard]] core::Result<render::rhi::Instance> create_instance(bool enable_validation = true) {
-        const render::rhi::InstanceFactory factory{logger};
+    [[nodiscard]] core::Result<gpu::Instance> create_instance(bool enable_validation = true) {
+        const gpu::InstanceFactory factory{logger};
         return factory.create_instance({.app_name = "bytee_tests", .enable_validation = enable_validation});
     }
 };
@@ -33,8 +33,8 @@ namespace bytee::tests {
 
 // An Instance (validation on) and a Device on the best adapter, created before each test.
 struct DeviceFixture : GpuFixture {
-    render::rhi::Instance instance;
-    render::rhi::Device device;
+    gpu::Instance instance;
+    gpu::Device device;
 
     DeviceFixture() {
         auto created_instance = create_instance();

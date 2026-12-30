@@ -4,7 +4,7 @@
 
 #include "vulkan/vulkan_device.hpp"
 
-#include <bytee/render/rhi/device.hpp>
+#include <bytee/gpu/device.hpp>
 
 #include <doctest/doctest.h>
 
@@ -13,7 +13,7 @@
 namespace bytee::tests {
 
 // Number of live VMA allocations of a device.
-[[nodiscard]] inline uint32_t live_allocations(const render::rhi::detail::DeviceImpl& impl) {
+[[nodiscard]] inline uint32_t live_allocations(const gpu::detail::DeviceImpl& impl) {
     VmaTotalStatistics statistics{};
     vmaCalculateStatistics(impl.allocator, &statistics);
     return statistics.total.statistics.allocationCount;
@@ -24,13 +24,13 @@ namespace bytee::tests {
 // the blocked submission may still be using it.
 class GpuGate {
 private:
-    render::rhi::detail::DeviceImpl& impl_;
+    gpu::detail::DeviceImpl& impl_;
     VkSemaphore semaphore_ = VK_NULL_HANDLE;
-    render::rhi::SyncPoint blocked_;
+    gpu::SyncPoint blocked_;
     bool opened_ = false;
 
 public:
-    explicit GpuGate(render::rhi::detail::DeviceImpl& impl)
+    explicit GpuGate(gpu::detail::DeviceImpl& impl)
         : impl_(impl) {
         const VkSemaphoreTypeCreateInfo type{.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
                                              .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE};
@@ -40,7 +40,7 @@ public:
                                          .semaphore = semaphore_,
                                          .value = 1,
                                          .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
-        auto submitted = impl_.submit(render::rhi::QueueType::Graphics, {}, std::span{&wait, 1});
+        auto submitted = impl_.submit(gpu::QueueType::Graphics, {}, std::span{&wait, 1});
         REQUIRE(submitted.has_value());
         blocked_ = *submitted;
     }
@@ -54,7 +54,7 @@ public:
     }
 
     // The submission that waits for the gate.
-    [[nodiscard]] render::rhi::SyncPoint blocked() const noexcept { return blocked_; }
+    [[nodiscard]] gpu::SyncPoint blocked() const noexcept { return blocked_; }
 
     void open() {
         const VkSemaphoreSignalInfo signal{

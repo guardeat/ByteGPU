@@ -6,8 +6,8 @@
 #include "vertex_color.frag.hpp"
 
 #include <bytee/core/log.hpp>
-#include <bytee/render/graph/render_graph.hpp>
-#include <bytee/render/rhi/instance_factory.hpp>
+#include <bytee/gpu/graph/render_graph.hpp>
+#include <bytee/gpu/instance_factory.hpp>
 
 #include <array>
 #include <cstddef>
@@ -17,39 +17,38 @@
 #include <vector>
 
 namespace core = bytee::core;
-namespace render = bytee::render;
-namespace rhi = bytee::render::rhi;
+namespace gpu = bytee::gpu;
 
 namespace {
 
 constexpr uint32_t k_width = 512;
 constexpr uint32_t k_height = 512;
-constexpr rhi::Format k_format = rhi::Format::RGBA8Srgb;
+constexpr gpu::Format k_format = gpu::Format::RGBA8Srgb;
 
 // Draws the triangle into its target. Owns its pipeline (created once, at load time).
 class TrianglePass {
 private:
-    rhi::GraphicsPipeline pipeline_;
-    render::TextureRef target_;
+    gpu::GraphicsPipeline pipeline_;
+    gpu::graph::TextureRef target_;
 
 public:
-    explicit TrianglePass(rhi::GraphicsPipeline pipeline) noexcept
+    explicit TrianglePass(gpu::GraphicsPipeline pipeline) noexcept
         : pipeline_(std::move(pipeline)) {}
 
-    void set_target(render::TextureRef target) noexcept { target_ = target; }
+    void set_target(gpu::graph::TextureRef target) noexcept { target_ = target; }
 
-    void setup(render::PassBuilder& builder) {
+    void setup(gpu::graph::PassBuilder& builder) {
         builder.color_attachment({.texture = target_, .clear = {0.02f, 0.02f, 0.03f, 1.0f}});
     }
-    void execute(render::PassContext& context) {
+    void execute(gpu::graph::PassContext& context) {
         context.commands().bind_pipeline(pipeline_);
         context.commands().draw(3);
     }
 };
 
-core::Result<TrianglePass> create_triangle_pass(rhi::Device& device) {
+core::Result<TrianglePass> create_triangle_pass(gpu::Device& device) {
     static constexpr std::array k_color_formats{k_format};
-    core::Result<rhi::GraphicsPipeline> pipeline = device.create_graphics_pipeline({
+    core::Result<gpu::GraphicsPipeline> pipeline = device.create_graphics_pipeline({
         .vertex = {.spirv = shaders::triangle_vert},
         .fragment = {.spirv = shaders::vertex_color_frag},
         .color_formats = k_color_formats,
@@ -61,29 +60,29 @@ core::Result<TrianglePass> create_triangle_pass(rhi::Device& device) {
     return TrianglePass{std::move(*pipeline)};
 }
 
-core::Result<std::vector<std::byte>> render_image(rhi::Device& device) {
+core::Result<std::vector<std::byte>> render_image(gpu::Device& device) {
     core::Result<TrianglePass> triangle = create_triangle_pass(device);
     if (!triangle) {
         return std::move(triangle).error();
     }
-    core::Result<rhi::Texture> target = device.create_texture({
+    core::Result<gpu::Texture> target = device.create_texture({
         .extent = {.width = k_width, .height = k_height},
         .format = k_format,
-        .usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::CopySrc,
+        .usage = gpu::TextureUsage::ColorAttachment | gpu::TextureUsage::CopySrc,
         .debug_name = "triangle target",
     });
     if (!target) {
         return std::move(target).error();
     }
 
-    render::RenderGraph graph{device};
+    gpu::graph::RenderGraph graph{device};
     triangle->set_target(graph.import_texture(
-        "target", *target, {.before = rhi::ResourceState::Undefined, .after = rhi::ResourceState::CopySrc}));
+        "target", *target, {.before = gpu::ResourceState::Undefined, .after = gpu::ResourceState::CopySrc}));
     graph.add_pass("Triangle", *triangle);
     BYTEE_TRY(graph.execute());
 
     std::vector<std::byte> pixels(std::size_t{k_width} * k_height * 4);
-    BYTEE_TRY(device.download(*target, pixels, {.before = rhi::ResourceState::CopySrc}));
+    BYTEE_TRY(device.download(*target, pixels, {.before = gpu::ResourceState::CopySrc}));
     return pixels;
 }
 
@@ -94,14 +93,14 @@ int main(int argc, char** argv) {
     core::Logger logger{sink, core::LogLevel::Info};
     const std::string output = argc > 1 ? argv[1] : "triangle.ppm";
 
-    const rhi::InstanceFactory factory{logger};
-    core::Result<rhi::Instance> instance =
+    const gpu::InstanceFactory factory{logger};
+    core::Result<gpu::Instance> instance =
         factory.create_instance({.app_name = "02_triangle", .enable_validation = true});
     if (!instance) {
         logger.error("cannot create an instance: {}", instance.error().message());
         return 1;
     }
-    core::Result<rhi::Device> device = instance->create_device({.debug_name = "Triangle Device"});
+    core::Result<gpu::Device> device = instance->create_device({.debug_name = "Triangle Device"});
     if (!device) {
         logger.error("cannot create a device: {}", device.error().message());
         return 1;

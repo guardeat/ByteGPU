@@ -12,7 +12,7 @@
 #include <array>
 
 namespace core = bytee::core;
-namespace rhi = bytee::render::rhi;
+namespace gpu = bytee::gpu;
 using bytee::tests::DeviceFixture;
 using bytee::tests::GpuFixture;
 
@@ -20,10 +20,10 @@ using bytee::tests::GpuGate;
 using bytee::tests::live_allocations;
 
 TEST_CASE_FIXTURE(DeviceFixture, "Resources are destroyed immediately when the GPU is idle") {
-    rhi::detail::DeviceImpl& impl = *rhi::get_impl(device);
-    rhi::BufferHandle handle;
+    gpu::detail::DeviceImpl& impl = *gpu::get_impl(device);
+    gpu::BufferHandle handle;
     {
-        auto buffer = device.create_buffer({.size = 256, .usage = rhi::BufferUsage::Uniform});
+        auto buffer = device.create_buffer({.size = 256, .usage = gpu::BufferUsage::Uniform});
         REQUIRE(buffer.has_value());
         handle = *buffer;
         CHECK(live_allocations(impl) == 1);
@@ -34,16 +34,16 @@ TEST_CASE_FIXTURE(DeviceFixture, "Resources are destroyed immediately when the G
 }
 
 TEST_CASE_FIXTURE(DeviceFixture, "Released resources live until the GPU has finished in-flight work") {
-    rhi::detail::DeviceImpl& impl = *rhi::get_impl(device);
+    gpu::detail::DeviceImpl& impl = *gpu::get_impl(device);
     GpuGate gate{impl};
 
-    rhi::BufferHandle buffer;
-    rhi::TextureHandle texture;
+    gpu::BufferHandle buffer;
+    gpu::TextureHandle texture;
     {
-        auto created_buffer = device.create_buffer({.size = 256, .usage = rhi::BufferUsage::Storage});
+        auto created_buffer = device.create_buffer({.size = 256, .usage = gpu::BufferUsage::Storage});
         auto created_texture = device.create_texture({.extent = {.width = 16, .height = 16},
-                                                      .format = rhi::Format::RGBA8Unorm,
-                                                      .usage = rhi::TextureUsage::Sampled});
+                                                      .format = gpu::Format::RGBA8Unorm,
+                                                      .usage = gpu::TextureUsage::Sampled});
         REQUIRE(created_buffer.has_value());
         REQUIRE(created_texture.has_value());
         buffer = *created_buffer;
@@ -69,34 +69,34 @@ TEST_CASE_FIXTURE(GpuFixture, "Destroying a device frees pending resources witho
     REQUIRE(instance.has_value());
     auto device = instance->create_device({.debug_name = "Short-lived"});
     REQUIRE(device.has_value());
-    rhi::detail::DeviceImpl& impl = *rhi::get_impl(*device);
+    gpu::detail::DeviceImpl& impl = *gpu::get_impl(*device);
 
     {
         GpuGate gate{impl};
         auto texture = device->create_texture({.extent = {.width = 8, .height = 8},
-                                               .format = rhi::Format::RGBA8Unorm,
-                                               .usage = rhi::TextureUsage::Sampled,
+                                               .format = gpu::Format::RGBA8Unorm,
+                                               .usage = gpu::TextureUsage::Sampled,
                                                .debug_name = "pending"});
         REQUIRE(texture.has_value());
-        *texture = rhi::Texture{}; // retired, still pending
+        *texture = gpu::Texture{}; // retired, still pending
         CHECK(impl.retired.textures.size() == 1);
         gate.open();
     }
-    *device = rhi::Device{}; // must not report 'pending' as a leak (the fixture fails on errors)
+    *device = gpu::Device{}; // must not report 'pending' as a leak (the fixture fails on errors)
 }
 
 TEST_CASE_FIXTURE(DeviceFixture, "A released pipeline lives until the GPU has finished in-flight work") {
-    rhi::detail::DeviceImpl& impl = *rhi::get_impl(device);
-    static constexpr std::array k_formats{rhi::Format::RGBA8Unorm};
+    gpu::detail::DeviceImpl& impl = *gpu::get_impl(device);
+    static constexpr std::array k_formats{gpu::Format::RGBA8Unorm};
     auto pipeline = device.create_graphics_pipeline({.vertex = {.spirv = shaders::triangle_vert},
                                                      .fragment = {.spirv = shaders::color_frag},
                                                      .color_formats = k_formats,
                                                      .debug_name = "deferred pipeline"});
     REQUIRE_MESSAGE(pipeline.has_value(), bytee::tests::error_text(pipeline));
-    const rhi::GraphicsPipelineHandle handle = *pipeline;
+    const gpu::GraphicsPipelineHandle handle = *pipeline;
 
     GpuGate gate{impl};
-    *pipeline = rhi::GraphicsPipeline{}; // released while the GPU is provably busy
+    *pipeline = gpu::GraphicsPipeline{}; // released while the GPU is provably busy
     CHECK(impl.resources.graphics_pipelines.contains(handle));
     CHECK(impl.live_objects.count() == 1);
 

@@ -1,0 +1,227 @@
+// Headless rendering (GPU tests): render passes verified by reading the results back. The fixture fails on any
+// validation warning or error.
+
+#include "support/error_text.hpp"
+#include "support/gpu_fixture.hpp"
+#include "support/image.hpp"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cstdint>
+#include <cstring>
+#include <format>
+
+namespace gpu = bytee::gpu;
+using bytee::tests::DeviceFixture;
+using bytee::tests::Rgba8;
+using gpu::ResourceState;
+using gpu::TextureUsage;
+
+namespace {
+
+constexpr uint32_t k_size = 64;
+
+gpu::Texture make_target(gpu::Device& device, std::string_view name) {
+    return device
+        .create_texture({.extent = {.width = k_size, .height = k_size},
+                         .format = gpu::Format::RGBA8Unorm,
+                         .usage = TextureUsage::ColorAttachment | TextureUsage::CopySrc,
+                         .debug_name = name})
+        .value();
+}
+
+void submit_and_wait(gpu::Device& device, gpu::CommandList&& commands) {
+    auto done = device.submit(std::move(commands));
+    REQUIRE_MESSAGE(done.has_value(), bytee::tests::error_text(done));
+    REQUIRE(device.wait(*done).has_value());
+}
+
+} // namespace
+
+TEST_CASE_FIXTURE(DeviceFixture, "Clearing a render target") {
+    gpu::Texture target = make_target(device, "clear target");
+    auto commands = device.begin_commands();
+    REQUIRE(commands.has_value());
+
+    const gpu::TextureBarrier to_attachment{
+        .texture = target, .before = ResourceState::Undefined, .after = ResourceState::ColorAttachment};
+    commands->barrier({}, std::span{&to_attachment, 1});
+    // 0.2 / 0.4 / 0.6 are exact in 8-bit unorm (51, 102, 153): the comparison can be exact.
+    const gpu::ColorAttachment color{.texture = target, .clear = {0.2f, 0.4f, 0.6f, 1.0f}};
+    commands->begin_render_pass({.colors = std::span{&color, 1}});
+    commands->end_render_pass();
+    submit_and_wait(device, std::move(*commands));
+
+    bytee::tests::check_image(bytee::tests::read_rgba8(device, target, ResourceState::ColorAttachment),
+                              bytee::tests::solid_image(k_size, k_size, Rgba8{51, 102, 153, 255}), 0, "clear");
+}
+
+TEST_CASE_FIXTURE(DeviceFixture, "Several color attachments are cleared independently") {
+    gpu::Texture first = make_target(device, "first");
+    gpu::Texture second = make_target(device, "second");
+    auto commands = device.begin_commands();
+    REQUIRE(commands.has_value());
+
+    const std::array to_attachment{
+        gpu::TextureBarrier{
+            .texture = first, .before = ResourceState::Undefined, .after = ResourceState::ColorAttachment},
+        gpu::TextureBarrier{
+            .texture = second, .before = ResourceState::Undefined, .after = ResourceState::ColorAttachment},
+    };
+    commands->barrier({}, to_attachment);
+    const std::array colors{
+        gpu::ColorAttachment{.texture = first, .clear = {1.0f, 0.0f, 0.0f, 1.0f}},
+        gpu::ColorAttachment{.texture = second, .clear = {0.0f, 0.0f, 1.0f, 0.2f}},
+    };
+    commands->begin_render_pass({.colors = colors});
+    commands->end_render_pass();
+    submit_and_wait(device, std::move(*commands));
+
+    bytee::tests::check_image(bytee::tests::read_rgba8(device, first, ResourceState::ColorAttachment),
+                              bytee::tests::solid_image(k_size, k_size, Rgba8{255, 0, 0, 255}), 0, "mrt_first");
+    bytee::tests::check_image(bytee::tests::read_rgba8(device, second, ResourceState::ColorAttachment),
+                              bytee::tests::solid_image(k_size, k_size, Rgba8{0, 0, 255, 51}), 0, "mrt_second");
+}
+
+TEST_CASE_FIXTURE(DeviceFixture, "LoadOp::Load keeps previous contents") {
+    gpu::Texture target = make_target(device, "load target");
+    auto commands = device.begin_commands();
+    REQUIRE(commands.has_value());
+    const gpu::TextureBarrier to_attachment{
+        .texture = target, .before = ResourceState::Undefined, .after = ResourceState::ColorAttachment};
+    commands->barrier({}, std::span{&to_attachment, 1});
+
+    const gpu::ColorAttachment clear{.texture = target, .clear = {0.0f, 1.0f, 0.0f, 1.0f}};
+    commands->begin_render_pass({.colors = std::span{&clear, 1}});
+    commands->end_render_pass();
+    const gpu::TextureBarrier between{
+        .texture = target, .before = ResourceState::ColorAttachment, .after = ResourceState::ColorAttachment};
+    commands->barrier({}, std::span{&between, 1});
+    const gpu::ColorAttachment load{.texture = target, .load = gpu::LoadOp::Load};
+    commands->begin_render_pass({.colors = std::span{&load, 1}});
+    commands->end_render_pass();
+    submit_and_wait(device, std::move(*commands));
+
+    bytee::tests::check_image(bytee::tests::read_rgba8(device, target, ResourceState::ColorAttachment),
+                              bytee::tests::solid_image(k_size, k_size, Rgba8{0, 255, 0, 255}), 0, "load");
+}
+
+TEST_CASE_FIXTURE(DeviceFixture, "Depth is cleared to the requested value") {
+    auto depth = device.create_texture({.extent = {.width = 16, .height = 16},
+                                        .format = gpu::Format::D32Float,
+                                        .usage = TextureUsage::DepthStencilAttachment | TextureUsage::CopySrc,
+                                        .debug_name = "depth"});
+    REQUIRE_MESSAGE(depth.has_value(), bytee::tests::error_text(depth));
+    auto commands = device.begin_commands();
+    REQUIRE(commands.has_value());
+    const gpu::TextureBarrier to_depth{
+        .texture = *depth, .before = ResourceState::Undefined, .after = ResourceState::DepthWrite};
+    commands->barrier({}, std::span{&to_depth, 1});
+    commands->begin_render_pass({.depth = gpu::DepthAttachment{.texture = *depth, .clear_depth = 0.25f}});
+    commands->end_render_pass();
+    submit_and_wait(device, std::move(*commands));
+
+    std::array<float, 16 * 16> values{};
+    auto downloaded = device.download(*depth, std::as_writable_bytes(std::span{values}),
+                                      {.before = ResourceState::DepthWrite, .after = ResourceState::DepthWrite});
+    REQUIRE_MESSAGE(downloaded.has_value(), bytee::tests::error_text(downloaded));
+    for (const float value : values) {
+        CHECK(value == 0.25f);
+    }
+}
+
+// Every mip and layer gets its own value, so a wrong view, size or index shows up in what is read back.
+TEST_CASE_FIXTURE(DeviceFixture, "Rendering into every mip level and array layer") {
+    constexpr uint32_t k_layers = 3;
+    constexpr bytee::core::Extent3D k_extent{.width = 16, .height = 8};
+    const uint32_t mips = gpu::full_mip_count(k_extent);
+    auto target = device.create_texture({.extent = k_extent,
+                                         .mip_levels = mips,
+                                         .array_layers = k_layers,
+                                         .format = gpu::Format::RGBA8Unorm,
+                                         .usage = TextureUsage::ColorAttachment | TextureUsage::CopySrc,
+                                         .debug_name = "mips and layers"});
+    REQUIRE_MESSAGE(target.has_value(), bytee::tests::error_text(target));
+    const auto value = [](uint32_t mip, uint32_t layer) { return static_cast<uint8_t>(10 + 40 * layer + 5 * mip); };
+
+    auto commands = device.begin_commands();
+    REQUIRE(commands.has_value());
+    const gpu::TextureBarrier to_attachment{
+        .texture = *target, .before = ResourceState::Undefined, .after = ResourceState::ColorAttachment};
+    commands->barrier({}, std::span{&to_attachment, 1});
+    for (uint32_t layer = 0; layer < k_layers; ++layer) {
+        for (uint32_t mip = 0; mip < mips; ++mip) {
+            const float shade = static_cast<float>(value(mip, layer)) / 255.0f;
+            const gpu::ColorAttachment color{
+                .texture = *target, .mip_level = mip, .array_layer = layer, .clear = {shade, shade, shade, 1.0f}};
+            commands->begin_render_pass({.colors = std::span{&color, 1}});
+            commands->end_render_pass();
+        }
+    }
+    submit_and_wait(device, std::move(*commands));
+
+    for (uint32_t layer = 0; layer < k_layers; ++layer) {
+        for (uint32_t mip = 0; mip < mips; ++mip) {
+            const bytee::core::Extent3D size = gpu::mip_extent(k_extent, mip);
+            const uint8_t shade = value(mip, layer);
+            bytee::tests::check_image(
+                bytee::tests::read_rgba8(device, *target, ResourceState::ColorAttachment, mip, layer),
+                bytee::tests::solid_image(size.width, size.height, Rgba8{shade, shade, shade, 255}), 0,
+                std::format("mip{}_layer{}", mip, layer));
+        }
+    }
+}
+
+// Shadow cascades: one depth layer rendered while the others keep their contents and state.
+TEST_CASE_FIXTURE(DeviceFixture, "Rendering into one depth layer leaves the others alone") {
+    constexpr uint32_t k_layers = 4;
+    auto depth = device.create_texture({.extent = {.width = 16, .height = 16},
+                                        .array_layers = k_layers,
+                                        .format = gpu::Format::D32Float,
+                                        .usage = TextureUsage::DepthStencilAttachment | TextureUsage::CopySrc,
+                                        .debug_name = "cascades"});
+    REQUIRE_MESSAGE(depth.has_value(), bytee::tests::error_text(depth));
+    auto commands = device.begin_commands();
+    REQUIRE(commands.has_value());
+    for (uint32_t layer = 0; layer < k_layers; ++layer) {
+        const gpu::TextureSubresources only_layer{.base_array_layer = layer, .array_layer_count = 1};
+        const gpu::TextureBarrier to_depth{.texture = *depth,
+                                           .before = ResourceState::Undefined,
+                                           .after = ResourceState::DepthWrite,
+                                           .subresources = only_layer};
+        commands->barrier({}, std::span{&to_depth, 1});
+        commands->begin_render_pass({.depth = gpu::DepthAttachment{.texture = *depth,
+                                                                   .array_layer = layer,
+                                                                   .clear_depth = 0.25f * static_cast<float>(layer)}});
+        commands->end_render_pass();
+        const gpu::TextureBarrier to_copy{.texture = *depth,
+                                          .before = ResourceState::DepthWrite,
+                                          .after = ResourceState::CopySrc,
+                                          .subresources = only_layer};
+        commands->barrier({}, std::span{&to_copy, 1});
+    }
+    submit_and_wait(device, std::move(*commands));
+
+    for (uint32_t layer = 0; layer < k_layers; ++layer) {
+        std::array<float, 16 * 16> values{};
+        auto downloaded =
+            device.download(*depth, std::as_writable_bytes(std::span{values}), {.region = {.base_array_layer = layer}});
+        REQUIRE_MESSAGE(downloaded.has_value(), bytee::tests::error_text(downloaded));
+        CHECK(std::ranges::all_of(values, [&](float v) { return v == 0.25f * static_cast<float>(layer); }));
+    }
+}
+
+TEST_CASE_FIXTURE(DeviceFixture, "Download validates sizes and regions") {
+    gpu::Texture target = make_target(device, "download target");
+    std::array<std::byte, 16> too_small{};
+    auto wrong_size = device.download(target, too_small, {.before = ResourceState::Undefined});
+    REQUIRE_FALSE(wrong_size.has_value());
+    CHECK(wrong_size.error().code() == bytee::core::ErrorCode::InvalidArgument);
+
+    auto outside = device.download(target, too_small, {.region = {.mip_level = 4}, .before = ResourceState::Undefined});
+    REQUIRE_FALSE(outside.has_value());
+    CHECK(outside.error().code() == bytee::core::ErrorCode::InvalidArgument);
+}

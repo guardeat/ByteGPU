@@ -48,6 +48,7 @@ struct TextureDesc {
     core::Extent3D extent;
     uint32_t mip_levels = 1;
     uint32_t array_layers = 1;
+    uint32_t sample_count = 1; // more: a multisampled render target (gpu::TextureDesc)
     gpu::Format format = gpu::Format::Undefined;
 
     friend constexpr bool operator==(const TextureDesc&, const TextureDesc&) noexcept = default;

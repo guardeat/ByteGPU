@@ -51,6 +51,28 @@ core::Result<void> validate(const BufferDesc& desc) {
     return {};
 }
 
+core::Result<void> validate_sample_count(const TextureDesc& desc, std::string_view name) {
+    if (desc.sample_count == 1) {
+        return {};
+    }
+    if (!vulkan::to_vk_sample_count(desc.sample_count)) {
+        return core::make_error(core::ErrorCode::InvalidArgument, "texture '{}': {} samples, not 1, 2, 4 or 8", name,
+                                desc.sample_count);
+    }
+    if (desc.dimension != TextureDimension::Texture2D || desc.mip_levels != 1 || desc.array_layers != 1) {
+        return core::make_error(core::ErrorCode::InvalidArgument,
+                                "texture '{}': multisampled textures are 2D with one mip level and one layer", name);
+    }
+    constexpr core::Flags<TextureUsage> k_attachments =
+        TextureUsage::ColorAttachment | TextureUsage::DepthStencilAttachment;
+    if (!desc.usage.has_any(k_attachments) ||
+        desc.usage.has_any(TextureUsage::Storage | TextureUsage::CopySrc | TextureUsage::CopyDst)) {
+        return core::make_error(core::ErrorCode::InvalidArgument,
+                                "texture '{}': multisampled textures are attachments, at most sampled besides", name);
+    }
+    return {};
+}
+
 core::Result<void> validate(const TextureDesc& desc, const VkPhysicalDeviceLimits& limits) {
     const std::string_view name = name_or_default(desc.debug_name);
     const core::Extent3D& extent = desc.extent;
@@ -111,6 +133,7 @@ core::Result<void> validate(const TextureDesc& desc, const VkPhysicalDeviceLimit
                                     name);
         }
     }
+    BYTEE_TRY(validate_sample_count(desc, name));
     if (desc.mip_levels > full_mip_count(extent)) {
         return core::make_error(core::ErrorCode::InvalidArgument, "texture '{}': {} mip levels, at most {} possible",
                                 name, desc.mip_levels, full_mip_count(extent));
@@ -371,11 +394,24 @@ core::Result<Texture> Device::create_texture(const TextureDesc& desc) {
     // Not 3D: MoltenVK blits 3D textures without filtering over depth.
     constexpr VkFormatFeatureFlags k_mip_generation = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT |
                                                       VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
-    const bool can_generate_mips = !is_3d && desc.usage.has(TextureUsage::CopyDst) && !is_depth_format(desc.format) &&
+    const bool can_generate_mips = !is_3d && desc.sample_count == 1 && desc.usage.has(TextureUsage::CopyDst) &&
+                                   !is_depth_format(desc.format) &&
                                    (format_properties.optimalTilingFeatures & k_mip_generation) == k_mip_generation;
     VkImageUsageFlags usage = vulkan::to_vk_image_usage(desc.usage);
     if (can_generate_mips && desc.mip_levels > 1) {
         usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT; // generate_mips() reads each level to fill the next
+    }
+
+    const VkSampleCountFlagBits samples = *vulkan::to_vk_sample_count(desc.sample_count); // valid: checked above
+    if (desc.sample_count > 1) {
+        VkImageFormatProperties limits{};
+        const VkResult result = vkGetPhysicalDeviceImageFormatProperties(impl.physical_device, format, VK_IMAGE_TYPE_2D,
+                                                                         VK_IMAGE_TILING_OPTIMAL, usage, 0, &limits);
+        if (result != VK_SUCCESS || (limits.sampleCounts & samples) == 0) {
+            return core::make_error(core::ErrorCode::NotSupported,
+                                    "texture '{}': this GPU cannot use format {} with {} samples", name,
+                                    to_string(desc.format), desc.sample_count);
+        }
     }
 
     const VkImageCreateInfo image_info{
@@ -386,7 +422,7 @@ core::Result<Texture> Device::create_texture(const TextureDesc& desc) {
         .extent = {.width = desc.extent.width, .height = desc.extent.height, .depth = desc.extent.depth},
         .mipLevels = desc.mip_levels,
         .arrayLayers = desc.array_layers,
-        .samples = VK_SAMPLE_COUNT_1_BIT,
+        .samples = samples,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
         .usage = usage,
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
@@ -441,6 +477,7 @@ core::Result<Texture> Device::create_texture(const TextureDesc& desc) {
         .extent = desc.extent,
         .mip_levels = desc.mip_levels,
         .array_layers = desc.array_layers,
+        .sample_count = desc.sample_count,
         .format = desc.format,
         .usage = desc.usage,
         .can_generate_mips = can_generate_mips,

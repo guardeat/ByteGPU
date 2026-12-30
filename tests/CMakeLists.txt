@@ -43,6 +43,7 @@ add_executable(bytee_gpu_tests
     gpu/test_graphics.cpp
     gpu/test_instance.cpp
     gpu/test_mips.cpp
+    gpu/test_multisampling.cpp
     gpu/test_rendering.cpp
     gpu/test_resources.cpp
     gpu/test_swapchain.cpp
@@ -50,6 +51,7 @@ add_executable(bytee_gpu_tests
 )
 target_include_directories(bytee_gpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 bytee_add_shaders(bytee_gpu_tests SOURCES
+    shaders/average_samples.frag
     shaders/color.frag
     shaders/cube_shadow.frag
     shaders/cube_view.frag

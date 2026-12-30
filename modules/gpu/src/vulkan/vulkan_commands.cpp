@@ -440,14 +440,18 @@ void CommandList::begin_render_pass(const RenderPassDesc& desc) {
     };
 
     core::Extent2D extent{};
-    const auto check_extent = [&extent](const TextureInfo& info, uint32_t mip_level) {
+    [[maybe_unused]] uint32_t sample_count = 0;
+    const auto check_shape = [&](const TextureInfo& info, uint32_t mip_level) {
         const core::Extent3D mip = mip_extent(info.extent, mip_level);
         const core::Extent2D size{.width = mip.width, .height = mip.height};
         if (extent.width == 0) {
             extent = size;
+            sample_count = info.sample_count;
         }
         BYTEE_ASSERT(size == extent, "attachment '{}' (mip {}) is {}x{}, other attachments are {}x{}", info.debug_name,
                      mip_level, size.width, size.height, extent.width, extent.height);
+        BYTEE_ASSERT(info.sample_count == sample_count, "attachment '{}' has {} samples, other attachments {}",
+                     info.debug_name, info.sample_count, sample_count);
     };
 
     std::array<VkRenderingAttachmentInfo, k_max_color_attachments> colors{};
@@ -456,7 +460,7 @@ void CommandList::begin_render_pass(const RenderPassDesc& desc) {
         const vulkan::TextureRecord& record = impl.resources.textures.get(attachment.texture);
         BYTEE_ASSERT(record.info.usage.has(TextureUsage::ColorAttachment), "texture '{}' lacks ColorAttachment usage",
                      record.info.debug_name);
-        check_extent(record.info, attachment.mip_level);
+        check_shape(record.info, attachment.mip_level);
         colors[index] = VkRenderingAttachmentInfo{
             .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
             .imageView = record.attachment_view(attachment.mip_level, attachment.array_layer),
@@ -475,7 +479,7 @@ void CommandList::begin_render_pass(const RenderPassDesc& desc) {
         const vulkan::TextureRecord& record = impl.resources.textures.get(desc.depth->texture);
         BYTEE_ASSERT(record.info.usage.has(TextureUsage::DepthStencilAttachment),
                      "texture '{}' lacks DepthStencilAttachment usage", record.info.debug_name);
-        check_extent(record.info, desc.depth->mip_level);
+        check_shape(record.info, desc.depth->mip_level);
         depth = VkRenderingAttachmentInfo{
             .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
             .imageView = record.attachment_view(desc.depth->mip_level, desc.depth->array_layer),

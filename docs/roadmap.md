@@ -68,6 +68,9 @@ today's behaviour. Lighting itself (IBL, materials) belongs in a layer above Byt
   separate library. `bytee::render::rhi` → `bytee::gpu`, `bytee::render` → `bytee::gpu::graph`; targets `bytee::gpu` and
   `bytee::gpu_graph`; `BYTEE_RHI_BACKEND` → `BYTEE_GPU_BACKEND`. No change in behavior.
 
+## Phase 5 — What ByteRender needs
+- [x] **Step 27 — Multisampling.** `sample_count`, samples read in shaders, alpha to coverage.
+
 ## Backlog
 - Null backend for GPU-less unit tests of RHI logic
 - Transient memory aliasing, async compute and transfer queues

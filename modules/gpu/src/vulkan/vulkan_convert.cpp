@@ -2,6 +2,16 @@
 
 namespace bytee::gpu::vulkan {
 
+std::optional<VkSampleCountFlagBits> to_vk_sample_count(uint32_t count) noexcept {
+    switch (count) {
+    case 1: return VK_SAMPLE_COUNT_1_BIT;
+    case 2: return VK_SAMPLE_COUNT_2_BIT;
+    case 4: return VK_SAMPLE_COUNT_4_BIT;
+    case 8: return VK_SAMPLE_COUNT_8_BIT;
+    default: return std::nullopt;
+    }
+}
+
 VkFormat to_vk_format(Format format) noexcept {
     switch (format) {
     case Format::Undefined: return VK_FORMAT_UNDEFINED;

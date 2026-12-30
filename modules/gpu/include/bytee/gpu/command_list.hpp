@@ -177,7 +177,7 @@ struct Viewport {
     float max_depth = 1.0f;
 };
 
-// The attached mip levels must all have the same size; the render area is the whole mip level.
+// The attached mip levels must all have the same size and sample count; the render area is the whole mip level.
 struct RenderPassDesc {
     std::span<const ColorAttachment> colors;
     std::optional<DepthAttachment> depth;

@@ -235,15 +235,17 @@ core::Result<void> validate_pass(const GraphPasses& passes, const GraphPasses::P
                                  const GraphResources& resources, const gpu::Device& device) {
     const std::string_view pass_name = passes.name(pass);
 
-    // Render targets of one pass share the render area.
+    // Render targets of one pass share the render area and the sample count.
     struct Target {
         TextureRef texture;
         core::Extent3D extent;
+        uint32_t sample_count = 1;
     };
     std::optional<Target> first;
-    const auto check_size = [&](TextureRef texture, uint32_t mip_level) -> core::Result<void> {
-        const Target target{.texture = texture,
-                            .extent = gpu::mip_extent(resources.texture(texture.index()).desc.extent, mip_level)};
+    const auto check_shape = [&](TextureRef texture, uint32_t mip_level) -> core::Result<void> {
+        const TextureDesc& desc = resources.texture(texture.index()).desc;
+        const Target target{
+            .texture = texture, .extent = gpu::mip_extent(desc.extent, mip_level), .sample_count = desc.sample_count};
         if (!first) {
             first = target;
             return {};
@@ -256,13 +258,20 @@ core::Result<void> validate_pass(const GraphPasses& passes, const GraphPasses::P
                 first->extent.height, resources.name(ResourceKind::Texture, texture.index()), target.extent.width,
                 target.extent.height);
         }
+        if (first->sample_count != target.sample_count) {
+            return core::make_error(
+                core::ErrorCode::InvalidArgument,
+                "render graph: pass '{}' has attachments of different sample counts ('{}' {}, '{}' {})", pass_name,
+                resources.name(ResourceKind::Texture, first->texture.index()), first->sample_count,
+                resources.name(ResourceKind::Texture, texture.index()), target.sample_count);
+        }
         return {};
     };
     for (const ColorAttachment& color : passes.colors(pass)) {
-        BYTEE_TRY(check_size(color.texture, color.mip_level));
+        BYTEE_TRY(check_shape(color.texture, color.mip_level));
     }
     if (pass.depth) {
-        BYTEE_TRY(check_size(pass.depth->texture, pass.depth->mip_level));
+        BYTEE_TRY(check_shape(pass.depth->texture, pass.depth->mip_level));
     }
 
     // Imported resources must have been created with the usage their states need (transients get it automatically).

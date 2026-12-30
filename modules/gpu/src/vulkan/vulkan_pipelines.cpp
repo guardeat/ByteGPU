@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <format>
+#include <optional>
 #include <string>
 
 namespace bytee::gpu {
@@ -141,6 +142,16 @@ core::Result<GraphicsPipeline> Device::create_graphics_pipeline(const GraphicsPi
         return core::make_error(core::ErrorCode::InvalidArgument, "pipeline '{}': depth bias is not finite", name);
     }
 
+    const std::optional<VkSampleCountFlagBits> samples = vulkan::to_vk_sample_count(desc.sample_count);
+    if (!samples) {
+        return core::make_error(core::ErrorCode::InvalidArgument, "pipeline '{}': {} samples, not 1, 2, 4 or 8", name,
+                                desc.sample_count);
+    }
+    if (desc.alpha_to_coverage && (desc.sample_count == 1 || desc.color_formats.empty())) {
+        return core::make_error(core::ErrorCode::InvalidArgument,
+                                "pipeline '{}': alpha to coverage needs several samples and a color attachment", name);
+    }
+
     ShaderModule vertex{impl};
     ShaderModule fragment{impl};
     if (const VkResult result = vertex.create(desc.vertex.spirv); result != VK_SUCCESS) {
@@ -197,9 +208,11 @@ core::Result<GraphicsPipeline> Device::create_graphics_pipeline(const GraphicsPi
         .depthBiasSlopeFactor = -desc.depth.bias.slope,
         .lineWidth = 1.0f,
     };
-    const VkPipelineMultisampleStateCreateInfo multisample{.sType =
-                                                               VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-                                                           .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT};
+    const VkPipelineMultisampleStateCreateInfo multisample{
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+        .rasterizationSamples = *samples,
+        .alphaToCoverageEnable = desc.alpha_to_coverage ? VK_TRUE : VK_FALSE,
+    };
     const VkPipelineDepthStencilStateCreateInfo depth_stencil{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
         .depthTestEnable = desc.depth.test ? VK_TRUE : VK_FALSE,

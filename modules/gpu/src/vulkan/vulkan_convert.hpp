@@ -11,8 +11,13 @@
 #include <bytee/gpu/sampler.hpp>
 #include <bytee/gpu/texture.hpp>
 
+#include <cstdint>
+#include <optional>
+
 namespace bytee::gpu::vulkan {
 
+// 1, 2, 4 or 8; nothing for anything else.
+[[nodiscard]] std::optional<VkSampleCountFlagBits> to_vk_sample_count(uint32_t count) noexcept;
 [[nodiscard]] VkFormat to_vk_format(Format format) noexcept;
 [[nodiscard]] VkBufferUsageFlags to_vk_buffer_usage(core::Flags<BufferUsage> usage) noexcept;
 [[nodiscard]] VkImageUsageFlags to_vk_image_usage(core::Flags<TextureUsage> usage) noexcept;

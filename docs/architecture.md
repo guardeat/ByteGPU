@@ -229,6 +229,7 @@ list is a programmer error.
   `bytee_image_store_2d` (declared without a format qualifier, so the texture's own format applies), accessed in the
   `ShaderWrite` state. Shadow maps: `bytee_sample_2d_shadow` / `bytee_sample_2d_array_shadow` (one
   layer, mip 0) with a comparison sampler. Cubes: `bytee_sample_cube` / `_lod` / `_shadow` take a world direction.
+  Multisampled textures: `bytee_load_2d_ms`, one sample at a time.
 - The sets are bound once per command list (graphics and compute) and stay bound: one global pipeline layout
   (3 sets + 128 bytes of push constants) → no descriptor management in the RHI.
 
@@ -379,6 +380,9 @@ list is a programmer error.
   `GL_EXT_buffer_reference`), dynamic viewport/scissor, cull/front face, reverse-Z depth state, blend modes.
 - Shadow maps: `DepthState::bias` (constant and slope; **positive = away from the camera**, the backend flips the sign
   for reverse-Z) and `DepthState::clamp` (geometry beyond the near and far planes is flattened onto them, not clipped).
+- Multisampling: `sample_count` on textures, graph textures and pipelines. **There are no resolve attachments**: a shader
+  reads the samples, so it decides how they become one color (averaging HDR light before tone mapping would bring the
+  jagged edges back). `alpha_to_coverage` gives cut-out surfaces soft edges without sorting them.
 - One global pipeline layout: the 3 bindless sets + 128 bytes of push constants visible to every stage.
   `CommandList::push_constants(value)` for any trivially copyable value of at most 128 bytes (checked at compile time).
 - `ComputePipeline` = `core::Resource`, described by its shader alone (`ComputePipelineDesc`). Dispatch outside render

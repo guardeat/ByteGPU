@@ -6,6 +6,7 @@
 #define BYTEE_BINDLESS_GLSL
 
 #extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
 #extension GL_EXT_shader_image_load_formatted : require // storage images without a format qualifier
 
 // One descriptor set per resource kind, each with a single array at binding 0:
@@ -13,6 +14,7 @@
 // Sampled textures have one declaration per view type: use the one matching the texture's dimension (2D, 2D array
 // for textures with several layers, cube, 3D).
 layout(set = 0, binding = 0) uniform texture2D bytee_textures_2d[];
+layout(set = 0, binding = 0) uniform texture2DMS bytee_textures_2d_ms[]; // several samples: bytee_load_2d_ms()
 layout(set = 0, binding = 0) uniform texture2DArray bytee_textures_2d_array[];
 layout(set = 0, binding = 0) uniform texture3D bytee_textures_3d[];
 layout(set = 0, binding = 0) uniform textureCube bytee_textures_cube[]; // sample with bytee_sample_cube*()
@@ -82,6 +84,11 @@ float bytee_sample_cube_shadow(uint texture_index, uint sampler_index, vec3 dire
     return textureGrad(samplerCubeShadow(bytee_textures_cube[nonuniformEXT(texture_index)],
                                          bytee_samplers_shadow[nonuniformEXT(sampler_index)]),
                        vec4(bytee_cube_lookup(direction), reference), vec3(0.0), vec3(0.0));
+}
+
+// One sample of a multisampled texture.
+vec4 bytee_load_2d_ms(uint texture_index, ivec2 texel, int sample_index) {
+    return texelFetch(bytee_textures_2d_ms[nonuniformEXT(texture_index)], texel, sample_index);
 }
 
 vec4 bytee_image_load_2d(uint texture_index, ivec2 texel) {

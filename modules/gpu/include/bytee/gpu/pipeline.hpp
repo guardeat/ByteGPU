@@ -87,6 +87,9 @@ struct GraphicsPipelineDesc {
     FrontFace front_face = FrontFace::CounterClockwise;
     DepthState depth;
     BlendMode blend = BlendMode::Opaque; // applied to every color attachment
+    uint32_t sample_count = 1;           // of the attachments (TextureDesc::sample_count)
+    // Turns the first color's alpha into the share of samples written: soft edges for cut-out surfaces, in any order.
+    bool alpha_to_coverage = false;
     std::string_view debug_name;
 };
 

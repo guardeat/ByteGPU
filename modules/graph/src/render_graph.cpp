@@ -166,6 +166,7 @@ TextureRef RenderGraph::import_texture(std::string_view name, gpu::TextureHandle
                                           .extent = info.extent,
                                           .mip_levels = info.mip_levels,
                                           .array_layers = info.array_layers,
+                                          .sample_count = info.sample_count,
                                           .format = info.format},
                                          texture, states);
 }

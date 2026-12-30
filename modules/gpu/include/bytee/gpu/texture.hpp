@@ -31,6 +31,9 @@ struct TextureDesc {
     core::Extent3D extent;
     uint32_t mip_levels = 1;
     uint32_t array_layers = 1; // cube: k_cube_face_count; 3D: 1
+    // More than 1 (2, 4, 8): a multisampled render target. 2D, one mip and layer, no storage or copies: shaders read
+    // its samples (bytee_load_2d_ms). 4 works on every GPU, others may give NotSupported.
+    uint32_t sample_count = 1;
     Format format = Format::Undefined;
     core::Flags<TextureUsage> usage;
     std::string_view debug_name;
@@ -41,6 +44,7 @@ struct TextureInfo {
     core::Extent3D extent;
     uint32_t mip_levels = 1;
     uint32_t array_layers = 1;
+    uint32_t sample_count = 1;
     Format format = Format::Undefined;
     core::Flags<TextureUsage> usage;
     // CommandList::generate_mips(): 2D and cube textures with CopyDst usage in a format this GPU can filter (on common

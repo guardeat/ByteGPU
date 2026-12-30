@@ -2,6 +2,8 @@
 
 #include "vulkan/vulkan_common.hpp"
 
+#include <bytee/gpu/timestamp.hpp>
+
 #include <optional>
 #include <string>
 
@@ -26,6 +28,9 @@ void enable_required_features(DeviceFeatureChain& chain) noexcept;
 
 // A queue family supporting graphics + compute (transfer is implied), if any.
 [[nodiscard]] std::optional<uint32_t> find_universal_queue_family(VkPhysicalDevice physical_device);
+// None: its queues cannot write timestamps.
+[[nodiscard]] std::optional<TimestampClock> find_timestamp_clock(VkPhysicalDevice physical_device,
+                                                                 uint32_t queue_family);
 
 // Empty if the adapter meets every requirement, otherwise a human-readable reason.
 [[nodiscard]] std::optional<std::string> check_adapter_requirements(VkPhysicalDevice physical_device);

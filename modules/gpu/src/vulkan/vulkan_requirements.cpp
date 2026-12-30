@@ -96,6 +96,18 @@ std::optional<uint32_t> find_universal_queue_family(VkPhysicalDevice physical_de
     return std::nullopt;
 }
 
+std::optional<TimestampClock> find_timestamp_clock(VkPhysicalDevice physical_device, uint32_t queue_family) {
+    const auto families = enumerate<VkQueueFamilyProperties>(vkGetPhysicalDeviceQueueFamilyProperties, physical_device);
+    VkPhysicalDeviceProperties properties{};
+    vkGetPhysicalDeviceProperties(physical_device, &properties);
+    const uint32_t bits = families[queue_family].timestampValidBits;
+    if (bits == 0 || properties.limits.timestampPeriod <= 0.0f) {
+        return std::nullopt;
+    }
+    return TimestampClock{.nanoseconds_per_tick = static_cast<double>(properties.limits.timestampPeriod),
+                          .mask = bits >= 64 ? ~uint64_t{0} : (uint64_t{1} << bits) - 1};
+}
+
 std::optional<std::string> check_adapter_requirements(VkPhysicalDevice physical_device) {
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(physical_device, &properties);

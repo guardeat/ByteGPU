@@ -131,6 +131,13 @@ struct GraphBarrier {
     friend constexpr bool operator==(const GraphBarrier&, const GraphBarrier&) noexcept = default;
 };
 
+// How long the GPU worked on a pass, with its barriers. Passes may overlap on the GPU: then a pass's time is how much
+// later it finished than the one before.
+struct PassTime {
+    std::string_view name;
+    double milliseconds = 0.0;
+};
+
 // Read-only views of a built graph (debugging, tools, tests). Valid until the graph changes.
 struct PassView {
     std::string_view name;

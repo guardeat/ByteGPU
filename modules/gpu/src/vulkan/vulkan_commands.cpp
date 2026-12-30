@@ -616,6 +616,11 @@ void CommandList::draw_indexed(uint32_t index_count, uint32_t instance_count, ui
 // ----------------------------------------------------------------------------------------------------------------
 // Device: begin / submit / uploads
 
+SyncPoint Device::last_submission(QueueType queue) const noexcept {
+    BYTEE_ASSERT(is_valid(), "Device is empty");
+    return {.queue = queue, .value = impl_->queue(queue).last_submitted()};
+}
+
 core::Result<CommandList> Device::begin_commands(QueueType queue) {
     BYTEE_ASSERT(is_valid(), "Device is empty");
     if (impl_->lost.load(std::memory_order_acquire)) {

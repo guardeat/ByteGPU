@@ -95,6 +95,13 @@ public:
     [[nodiscard]] uint32_t pooled_texture_count() const noexcept;
     [[nodiscard]] uint32_t pooled_buffer_count() const noexcept;
 
+    // Measures every pass on the GPU from the next record() on. Off by default: it costs a little. Submit each list
+    // before the next reset().
+    void set_timing(bool on) noexcept;
+    // Of the last measured frame the GPU has finished, a few frames ago: updated by reset(), valid until the next one.
+    // Empty before that, or if the GPU cannot tell the time (Device::timestamp_clock()).
+    [[nodiscard]] std::span<const PassTime> pass_times() const noexcept;
+
     // The graph in Graphviz DOT format (render with `dot -Tsvg graph.dot -o graph.svg`): passes as boxes in execution
     // order, resources as ellipses (imported ones bold), edges labeled with states. After compile(), culled passes
     // are greyed out and dashed.

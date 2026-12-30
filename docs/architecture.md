@@ -352,6 +352,11 @@ list is a programmer error.
   / `end_debug_label`, visible in Xcode / RenderDoc; no-op without validation, no allocation). `graph.to_graphviz()`
   returns the graph in DOT format: passes in order, resources (imported ones bold), edges labeled with states, culled
   passes greyed out.
+- **Timing**: `graph.set_timing(true)` has the GPU write a timestamp after every pass; `graph.pass_times()` are those of
+  the last frame it has finished. Results are picked up by `reset()`, never waited for (`PassTimer`: four recordings in
+  turn). Underneath: `TimestampSet`, a query pool written by `CommandList::write_timestamp()` outside render passes, as
+  Metal wants it. The CPU reads the results: MoltenVK has them only once the whole list has executed, so copying them
+  within the list would give those of the frame before.
 - **Debug UI** (samples): `samples/common/imgui_pass` renders Dear ImGui as an ordinary graph pass on ByteGPU's
   RHI — font atlas as a bindless texture (`ImTextureID` = bindless index), vertices pulled by buffer device address, one
   scissor per draw command, sRGB-correct colors, one host-visible vertex/index buffer pair per frame in flight. Input

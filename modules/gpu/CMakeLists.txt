@@ -16,6 +16,7 @@ if(BYTEE_GPU_BACKEND STREQUAL "Vulkan")
         src/vulkan/vulkan_resources.cpp
         src/vulkan/vulkan_samplers.cpp
         src/vulkan/vulkan_swapchain.cpp
+        src/vulkan/vulkan_timestamps.cpp
         src/vulkan/vulkan_vma.cpp
         src/vulkan/vulkan_volk.cpp
     )

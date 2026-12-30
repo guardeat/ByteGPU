@@ -246,6 +246,11 @@ public:
     // replaced. All levels end in CopyDst. Needs TextureInfo::can_generate_mips.
     void generate_mips(TextureHandle texture);
 
+    // Writes the time at which the GPU has finished everything recorded before. Each place of a set is written once
+    // after reset_timestamps(), which forgets them all. Both outside render passes.
+    void reset_timestamps(TimestampSetHandle set);
+    void write_timestamp(TimestampSetHandle set, uint32_t index);
+
     // Names a range of commands for GPU debuggers (Xcode, RenderDoc) and validation messages; no-op when the instance
     // runs without validation. Labels nest; each begin needs an end in the same command list before submission.
     void begin_debug_label(std::string_view name);

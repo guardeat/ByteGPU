@@ -12,6 +12,7 @@
 #include <bytee/gpu/sampler.hpp>
 #include <bytee/gpu/swapchain.hpp>
 #include <bytee/gpu/texture.hpp>
+#include <bytee/gpu/timestamp.hpp>
 
 #include <chrono>
 #include <cstddef>
@@ -32,6 +33,7 @@ struct DeviceCapacities {
     uint32_t max_samplers = 1u << 12;
     uint32_t max_graphics_pipelines = 1u << 12;
     uint32_t max_compute_pipelines = 1u << 10;
+    uint32_t max_timestamp_sets = 1u << 8;
 };
 
 // Which part of a texture to read back and which states the texture is in before and after.
@@ -77,6 +79,8 @@ public:
     // Effective capacities: max_textures / max_samplers may be lower than requested if the GPU's bindless heap is
     // smaller.
     [[nodiscard]] const DeviceCapacities& capacities() const noexcept;
+    // What timestamps mean; none: the GPU cannot tell the time.
+    [[nodiscard]] std::optional<TimestampClock> timestamp_clock() const noexcept;
     // True if swapchains can be created (the instance supports presentation and so does the adapter).
     [[nodiscard]] bool is_presentation_supported() const noexcept;
 
@@ -105,6 +109,7 @@ public:
     // in the ShaderRead or DepthRead state; access storage textures in ShaderWrite.
     [[nodiscard]] core::Result<Texture> create_texture(const TextureDesc& desc);
     [[nodiscard]] core::Result<Sampler> create_sampler(const SamplerDesc& desc);
+    [[nodiscard]] core::Result<TimestampSet> create_timestamp_set(const TimestampSetDesc& desc);
     // Creating pipelines compiles shaders for the GPU: do it at load time, not per frame.
     [[nodiscard]] core::Result<GraphicsPipeline> create_graphics_pipeline(const GraphicsPipelineDesc& desc);
     [[nodiscard]] core::Result<ComputePipeline> create_compute_pipeline(const ComputePipelineDesc& desc);
@@ -118,8 +123,14 @@ public:
     [[nodiscard]] core::Result<void> write(BufferHandle buffer, uint64_t offset, std::span<const std::byte> data);
     [[nodiscard]] core::Result<void> read(BufferHandle buffer, uint64_t offset, std::span<std::byte> data) const;
 
+    // The first timestamps of a set; false: some are not written yet. Read them once the commands that reset and wrote
+    // them have completed.
+    [[nodiscard]] core::Result<bool> read_timestamps(TimestampSetHandle set, std::span<uint64_t> ticks) const;
+
     // Commands. Thread-safe. A command list's resources must stay alive until it is submitted.
     [[nodiscard]] core::Result<CommandList> begin_commands(QueueType queue = QueueType::Graphics);
+    // The last work submitted to a queue; complete if there was none.
+    [[nodiscard]] SyncPoint last_submission(QueueType queue = QueueType::Graphics) const noexcept;
     // Consumes the list; the returned SyncPoint completes when the GPU has executed it.
     [[nodiscard]] core::Result<SyncPoint> submit(CommandList&& commands);
 

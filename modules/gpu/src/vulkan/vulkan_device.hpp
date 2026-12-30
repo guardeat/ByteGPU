@@ -46,6 +46,13 @@ struct BufferRecord {
     BufferInfo info;
 };
 
+struct TimestampSetRecord {
+    VkQueryPool pool = VK_NULL_HANDLE;
+    uint32_t count = 0;
+    detail::LiveObjectTracker::Id tracker_id = 0;
+    std::string debug_name;
+};
+
 struct SamplerRecord {
     VkSampler sampler = VK_NULL_HANDLE;
     detail::LiveObjectTracker::Id tracker_id = 0;
@@ -96,13 +103,15 @@ struct ResourcePools {
     core::Pool<PipelineRecord, GraphicsPipelineTag> graphics_pipelines;
     core::Pool<PipelineRecord, ComputePipelineTag> compute_pipelines;
     core::Pool<SamplerRecord, SamplerTag> samplers;
+    core::Pool<TimestampSetRecord, TimestampSetTag> timestamp_sets;
 
     explicit ResourcePools(const DeviceCapacities& capacities)
         : buffers(capacities.max_buffers)
         , textures(capacities.max_textures)
         , graphics_pipelines(capacities.max_graphics_pipelines)
         , compute_pipelines(capacities.max_compute_pipelines)
-        , samplers(capacities.max_samplers) {}
+        , samplers(capacities.max_samplers)
+        , timestamp_sets(capacities.max_timestamp_sets) {}
 };
 
 // Released objects waiting for the GPU to finish with them (deferred destruction), one list per kind.
@@ -113,6 +122,7 @@ struct RetireLists {
     detail::RetireList<GraphicsPipelineHandle, k_queue_count> graphics_pipelines;
     detail::RetireList<ComputePipelineHandle, k_queue_count> compute_pipelines;
     detail::RetireList<SamplerHandle, k_queue_count> samplers;
+    detail::RetireList<TimestampSetHandle, k_queue_count> timestamp_sets;
 
     // Calls `function(list)` for every list; backend-internal objects last (they may belong to the resources above).
     template <class Function_>
@@ -122,6 +132,7 @@ struct RetireLists {
         function(graphics_pipelines);
         function(compute_pipelines);
         function(samplers);
+        function(timestamp_sets);
         function(objects);
     }
 };
@@ -189,6 +200,7 @@ struct BYTEE_HIDDEN detail::DeviceImpl {
     bool debug_labels = false; // VK_EXT_debug_utils is enabled on the instance (validation on)
     VmaAllocator allocator = VK_NULL_HANDLE;
     VkPhysicalDeviceLimits device_limits{};
+    std::optional<TimestampClock> timestamp_clock; // none: no timestamps
     // One layout shared by every pipeline: the bindless sets + push constants for all stages.
     VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
     vulkan::BindlessHeap bindless;
@@ -259,11 +271,13 @@ struct BYTEE_HIDDEN detail::DeviceImpl {
     void release(GraphicsPipelineHandle pipeline);
     void release(ComputePipelineHandle pipeline);
     void release(SamplerHandle sampler);
+    void release(TimestampSetHandle set);
     void destroy_now(BufferHandle buffer);
     void destroy_now(TextureHandle texture);
     void destroy_now(GraphicsPipelineHandle pipeline);
     void destroy_now(ComputePipelineHandle pipeline);
     void destroy_now(SamplerHandle sampler);
+    void destroy_now(TimestampSetHandle set);
 
     // Writes descriptors into the bindless set at the resource's pool index. Slots are only reused after deferred
     // destruction, so pending GPU work never sees a slot change.

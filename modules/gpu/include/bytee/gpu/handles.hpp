@@ -17,6 +17,7 @@ struct TextureTag;
 struct GraphicsPipelineTag;
 struct ComputePipelineTag;
 struct SamplerTag;
+struct TimestampSetTag;
 
 // Non-owning 8-byte views, used by command recording and lookups.
 using BufferHandle = core::Handle<BufferTag>;
@@ -24,6 +25,7 @@ using TextureHandle = core::Handle<TextureTag>;
 using GraphicsPipelineHandle = core::Handle<GraphicsPipelineTag>;
 using ComputePipelineHandle = core::Handle<ComputePipelineTag>;
 using SamplerHandle = core::Handle<SamplerTag>;
+using TimestampSetHandle = core::Handle<TimestampSetTag>;
 
 // Bindless indices (architecture §7): a resource's slot in the device's descriptor heap is its pool index. Pass these
 // to shaders (push constants or buffers) and use them with the helpers in shaders/bytee/bindless.glsl.
@@ -50,6 +52,7 @@ public:
     void operator()(GraphicsPipelineHandle pipeline) const noexcept;
     void operator()(ComputePipelineHandle pipeline) const noexcept;
     void operator()(SamplerHandle sampler) const noexcept;
+    void operator()(TimestampSetHandle set) const noexcept;
 };
 
 // Owning, move-only RAII resources (handle + device pointer, 16 bytes). Usable wherever a handle is expected.
@@ -58,5 +61,6 @@ using Texture = core::Resource<TextureTag, ResourceReleaser>;
 using GraphicsPipeline = core::Resource<GraphicsPipelineTag, ResourceReleaser>;
 using ComputePipeline = core::Resource<ComputePipelineTag, ResourceReleaser>;
 using Sampler = core::Resource<SamplerTag, ResourceReleaser>;
+using TimestampSet = core::Resource<TimestampSetTag, ResourceReleaser>;
 
 } // namespace bytee::gpu

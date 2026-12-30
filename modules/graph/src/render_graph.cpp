@@ -29,6 +29,9 @@ core::Result<gpu::CommandList> detail::GraphState::record() {
     if (!commands) {
         return std::move(commands).error();
     }
+    if (timing) {
+        BYTEE_TRY(timer.begin(*device, *commands));
+    }
     for (uint32_t index = 0; index < passes.count(); ++index) {
         if (schedule.passes[index].culled) {
             continue;
@@ -37,6 +40,7 @@ core::Result<gpu::CommandList> detail::GraphState::record() {
         barrier_batch.record(*commands, schedule.barriers_before(index), bindings);
         record_pass(*commands, index);
         commands->end_debug_label();
+        timer.end_pass(*commands, passes.name(passes.pass(index)));
     }
     barrier_batch.record(*commands, schedule.final_barriers(), bindings);
     recorded = true;
@@ -148,6 +152,7 @@ RenderGraph& RenderGraph::operator=(RenderGraph&& other) noexcept = default;
 
 void RenderGraph::reset() noexcept {
     state_->transients.begin_frame();
+    state_->timer.begin_frame(*state_->device);
     state_->resources.clear();
     state_->passes.clear();
     state_->schedule.clear();
@@ -253,6 +258,14 @@ uint32_t RenderGraph::pooled_texture_count() const noexcept {
 
 uint32_t RenderGraph::pooled_buffer_count() const noexcept {
     return state_->transients.buffer_count();
+}
+
+void RenderGraph::set_timing(bool on) noexcept {
+    state_->timing = on;
+}
+
+std::span<const PassTime> RenderGraph::pass_times() const noexcept {
+    return state_->timer.results();
 }
 
 PassBuilder RenderGraph::begin_pass(std::string_view name, void* pass, ExecuteFunction function) {

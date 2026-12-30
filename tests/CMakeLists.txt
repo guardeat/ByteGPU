@@ -48,6 +48,7 @@ add_executable(bytee_gpu_tests
     gpu/test_resources.cpp
     gpu/test_swapchain.cpp
     gpu/test_sync.cpp
+    gpu/test_timestamps.cpp
 )
 target_include_directories(bytee_gpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 bytee_add_shaders(bytee_gpu_tests SOURCES

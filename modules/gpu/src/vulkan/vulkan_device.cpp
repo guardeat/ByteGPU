@@ -318,6 +318,11 @@ const AdapterInfo& Device::adapter() const noexcept {
     return impl_->adapter;
 }
 
+std::optional<TimestampClock> Device::timestamp_clock() const noexcept {
+    BYTEE_ASSERT(is_valid(), "Device is empty");
+    return impl_->timestamp_clock;
+}
+
 bool Device::is_presentation_supported() const noexcept {
     BYTEE_ASSERT(is_valid(), "Device is empty");
     return impl_->presentation_supported;
@@ -382,7 +387,8 @@ core::Result<Device> Instance::create_device(const DeviceDesc& desc) {
     detail::InstanceImpl& instance = *impl_;
 
     if (desc.capacities.max_buffers == 0 || desc.capacities.max_textures == 0 || desc.capacities.max_samplers == 0 ||
-        desc.capacities.max_graphics_pipelines == 0 || desc.capacities.max_compute_pipelines == 0) {
+        desc.capacities.max_graphics_pipelines == 0 || desc.capacities.max_compute_pipelines == 0 ||
+        desc.capacities.max_timestamp_sets == 0) {
         return core::make_error(core::ErrorCode::InvalidArgument, "device '{}': resource capacities must not be 0",
                                 desc.debug_name);
     }
@@ -463,6 +469,7 @@ core::Result<Device> Instance::create_device(const DeviceDesc& desc) {
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(physical_device, &properties);
     impl->device_limits = properties.limits;
+    impl->timestamp_clock = vulkan::find_timestamp_clock(physical_device, *queue_family);
 
     std::unique_ptr<vulkan::Queue>& universal_queue = impl->queues[static_cast<std::size_t>(QueueType::Graphics)];
     if (const VkResult result =

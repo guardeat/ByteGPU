@@ -3,6 +3,7 @@
 add_library(bytee_gpu_graph ${BYTEE_LIBRARY_TYPE}
     src/graph_compiler.cpp
     src/graphviz.cpp
+    src/pass_timer.cpp
     src/render_graph.cpp
 )
 add_library(bytee::gpu_graph ALIAS bytee_gpu_graph)

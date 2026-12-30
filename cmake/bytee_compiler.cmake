@@ -64,6 +64,11 @@ function(bytee_configure_library target export_id)
             PUBLIC BYTEE_SHARED=1
             PRIVATE BYTEE_${export_id}_BUILDING=1
         )
+        if(MSVC)
+            # C4251 / C4275: exported classes with standard library members or bases. Harmless here: ByteRender and its
+            # users are always built together, with the same compiler and runtime.
+            target_compile_options(${target} PUBLIC /wd4251 /wd4275)
+        endif()
     endif()
 
     if(WIN32)

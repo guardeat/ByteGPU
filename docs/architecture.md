@@ -113,7 +113,7 @@ expected (copying out the handle is intended — it is a non-owning view).
 template <class Tag_, class Deleter_>
 class Resource : public Handle<Tag_> {
 private:
-    [[no_unique_address]] Deleter_ deleter_; // empty deleters cost nothing
+    [[no_unique_address]] Deleter_ deleter_; // empty deleters cost nothing (except with MSVC)
 
 public:
     Resource(Handle<Tag_> handle, Deleter_ deleter) noexcept;

@@ -19,7 +19,8 @@ concept HandleDeleter = std::is_nothrow_invocable_v<Deleter_&, Handle<Tag_>> &&
 // is expected; copying the handle out is intended (it is a non-owning view). Handle has no virtual functions and is a
 // value type, never deleted through a base pointer, so the public inheritance is safe.
 //
-// With an empty deleter a Resource is exactly as large as a Handle (8 bytes).
+// With an empty deleter a Resource is exactly as large as a Handle (8 bytes), except with MSVC, which
+// places the deleter after the base class.
 template <class Tag_, class Deleter_>
     requires HandleDeleter<Deleter_, Tag_>
 class Resource : public Handle<Tag_> {

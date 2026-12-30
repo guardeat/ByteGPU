@@ -49,8 +49,8 @@ TEST_CASE("Calls below the compile-time level compile to nothing") {
     logger.info("info-marker");
 
     std::size_t expected = 1; // info is compiled in every configuration
-    expected += is_log_level_compiled(LogLevel::Trace) ? 1 : 0;
-    expected += is_log_level_compiled(LogLevel::Debug) ? 1 : 0;
+    expected += is_log_level_compiled(LogLevel::Trace) ? 1U : 0U;
+    expected += is_log_level_compiled(LogLevel::Debug) ? 1U : 0U;
     CHECK(sink.entries().size() == expected);
 
     CHECK(is_log_level_compiled(LogLevel::Error));

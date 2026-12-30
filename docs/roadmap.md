@@ -42,11 +42,11 @@ Rendering features are validated **headless first** (image tests), presentation 
 ## Phase 3 — Usability & portability
 - [x] **Step 17 — Debug tooling.** GPU markers/labels (with step 16), ImGui integration sample.
 - [ ] **Step 18 — Windows & Linux.** Builds on all platforms; CI matrix with headless GPU tests (lavapipe).
-  Done, verified on macOS only: Linux surfaces (Xlib / XCB / Wayland, no window-system headers), Linux window
+  Done: Linux surfaces (Xlib / XCB / Wayland, no window-system headers), Linux window
   platforms in samples/common (03-05), MSVC support (relative source paths via `/d1trimfile`, no abort dialogs,
   `asan` preset without `/RTC1` and incremental linking), platform-independent path checks in tests.
-  Open: verify on Windows and Linux; CI (GitHub Actions workflow drafted: Linux GCC + Clang/ASan with lavapipe,
-  Windows MSVC debug + ASan without GPU, macOS with MoltenVK; pushing it needs the `workflow` token scope).
+  CI: Linux (GCC 15) with every GPU test on lavapipe, also under ASan; Windows (MSVC) and macOS without the GPU tests.
+  Open: windows on a real Linux desktop; anything that renders on Windows.
 - [ ] **Step 19 — Packaging.** `install()` + CMake package config: `find_package(ByteRender)` / FetchContent.
 
 ## Phase 4 — Shadows and image-based lighting support (planned 2026-12-25, not started)

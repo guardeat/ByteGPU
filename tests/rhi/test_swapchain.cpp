@@ -48,7 +48,16 @@ TEST_CASE_FIXTURE(DeviceFixture, "A headless swapchain presents many frames") {
     rhi::Swapchain swapchain = make_headless(device, {.width = 64, .height = 64});
     CHECK(swapchain.extent() == core::Extent2D{.width = 64, .height = 64});
     CHECK(swapchain.image_count() >= 2);
-    CHECK(rhi::is_srgb_format(swapchain.format())); // default preference: an sRGB format
+
+    // Default preference: an sRGB format where the surface has one (Mesa's headless surfaces do not).
+    constexpr std::array k_srgb_formats{rhi::Format::BGRA8Srgb, rhi::Format::RGBA8Srgb};
+    const bool has_srgb = device
+                              .create_swapchain({.window = {.platform = rhi::NativeWindow::Platform::Headless},
+                                                 .extent = {.width = 64, .height = 64},
+                                                 .preferred_formats = k_srgb_formats,
+                                                 .debug_name = "sRGB only"})
+                              .has_value();
+    CHECK(rhi::is_srgb_format(swapchain.format()) == has_srgb);
 
     for (int frame_number = 0; frame_number < 30; ++frame_number) {
         auto frame = swapchain.acquire();

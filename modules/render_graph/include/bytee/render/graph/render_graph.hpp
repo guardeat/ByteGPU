@@ -101,7 +101,7 @@ public:
     [[nodiscard]] std::string to_graphviz() const;
 
 private:
-    [[nodiscard]] PassBuilder begin_pass(std::string_view name, void* pass, ExecuteFunction execute);
+    [[nodiscard]] PassBuilder begin_pass(std::string_view name, void* pass, ExecuteFunction function);
 };
 
 // Declares what a pass uses. Handed to RenderPass::setup(); valid only during that call.

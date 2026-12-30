@@ -254,9 +254,9 @@ uint32_t RenderGraph::pooled_buffer_count() const noexcept {
     return state_->transients.buffer_count();
 }
 
-PassBuilder RenderGraph::begin_pass(std::string_view name, void* pass, ExecuteFunction execute) {
+PassBuilder RenderGraph::begin_pass(std::string_view name, void* pass, ExecuteFunction function) {
     state_->compiled = false;
-    return PassBuilder{*state_, state_->passes.add(name, pass, execute)};
+    return PassBuilder{*state_, state_->passes.add(name, pass, function)};
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

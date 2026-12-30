@@ -425,10 +425,10 @@ TEST_CASE_FIXTURE(DeviceFixture, "Reads of the same state need no barrier; impor
     graph.add_pass("First", first);
     graph.add_pass("Second", second);
     rhi::Texture sink_texture = make_target(device);
-    Sink sink{.inputs = {first.output, second.output},
-              .target = graph.import_texture("sink", sink_texture,
-                                             {.before = ResourceState::Undefined, .after = ResourceState::CopyDst})};
-    graph.add_pass("Sink", sink);
+    Sink sink_pass{.inputs = {first.output, second.output},
+                   .target = graph.import_texture(
+                       "sink", sink_texture, {.before = ResourceState::Undefined, .after = ResourceState::CopyDst})};
+    graph.add_pass("Sink", sink_pass);
     REQUIRE(graph.compile().has_value());
 
     // The first read waits for work before the graph; the second read of the same state needs nothing.

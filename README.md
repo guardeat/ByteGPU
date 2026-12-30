@@ -28,7 +28,7 @@ rewrites it to the absolute path. Without validation ByteRender still runs (it l
 
 ### Windows
 Install the [LunarG Vulkan SDK](https://vulkan.lunarg.com/sdk/home) and build from a Visual Studio developer prompt
-(MSVC). Windows and Linux support is new and not yet verified on those systems (macOS is the tested platform).
+(MSVC). CI builds it and runs the tests that need no GPU; rendering on Windows has not been tried yet.
 
 ### Linux
 Install the Vulkan SDK, or your distribution's packages. Ubuntu 24.04:
@@ -38,7 +38,7 @@ sudo apt install cmake ninja-build glslang-tools libvulkan-dev vulkan-validation
   libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev wayland-protocols
 ```
 
-Without a GPU, Mesa's software driver (`mesa-vulkan-drivers`, lavapipe) runs everything, including the GPU tests. The
+Without a GPU, Mesa's software driver (`mesa-vulkan-drivers`, lavapipe) runs everything, including the GPU tests (as CI does). The
 X11 / Wayland packages are only needed for the windowed samples (GLFW).
 
 ## Build

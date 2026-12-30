@@ -21,6 +21,8 @@ function(bytee_fetch_doctest)
     FetchContent_MakeAvailable(doctest)
     add_library(bytee_doctest INTERFACE)
     target_include_directories(bytee_doctest SYSTEM INTERFACE "${doctest_SOURCE_DIR}")
+    # doctest only declares std::ostream by default; MSVC's string_view needs its definition.
+    target_compile_definitions(bytee_doctest INTERFACE DOCTEST_CONFIG_USE_STD_HEADERS)
 endfunction()
 
 # Vulkan backend: Vulkan-Headers + volk + Vulkan Memory Allocator (headers only; the volk and VMA implementations are
@@ -117,6 +119,7 @@ function(bytee_fetch_imgui)
     )
     target_include_directories(bytee_imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
     target_link_libraries(bytee_imgui PUBLIC glfw)
+    target_compile_definitions(bytee_imgui PRIVATE GLFW_INCLUDE_NONE) # no OpenGL headers needed
     if(MSVC)
         target_compile_options(bytee_imgui PRIVATE /W0)
     else()

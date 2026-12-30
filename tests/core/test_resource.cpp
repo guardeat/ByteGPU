@@ -32,8 +32,10 @@ uint32_t index_of(ThingHandle handle) {
 
 } // namespace
 
+#if !defined(_MSC_VER) // see Resource
 static_assert(sizeof(bytee::core::Resource<ThingTag, EmptyDeleter>) == sizeof(ThingHandle),
               "an empty deleter must cost nothing");
+#endif
 static_assert(sizeof(Thing) == 16);
 static_assert(!std::is_copy_constructible_v<Thing> && !std::is_copy_assignable_v<Thing>);
 static_assert(std::is_nothrow_move_constructible_v<Thing> && std::is_nothrow_move_assignable_v<Thing>);

@@ -26,6 +26,7 @@ enum class ErrorCode : uint32_t {
     DeviceLost,
     Timeout,
     LimitExceeded, // a fixed capacity is exhausted (e.g. a resource pool)
+    IoError,       // a file cannot be read or written
 };
 
 [[nodiscard]] constexpr std::string_view to_string(ErrorCode code) noexcept {
@@ -38,6 +39,7 @@ enum class ErrorCode : uint32_t {
     case ErrorCode::DeviceLost: return "DeviceLost";
     case ErrorCode::Timeout: return "Timeout";
     case ErrorCode::LimitExceeded: return "LimitExceeded";
+    case ErrorCode::IoError: return "IoError";
     }
     return "Unknown";
 }

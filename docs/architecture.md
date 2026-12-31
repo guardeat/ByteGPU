@@ -291,8 +291,9 @@ list is a programmer error.
 - Destruction order is enforced: a parent destroyed while children are alive reports each child by type and debug
   name and asserts in Debug; in Release the parent is deliberately leaked instead of freed (a leak is recoverable,
   a use-after-free is not).
-- Required adapter features: Vulkan 1.3, `dynamicRendering`, `synchronization2`, `timelineSemaphore`, the descriptor
-  indexing set for bindless, `bufferDeviceAddress`, `scalarBlockLayout`, `samplerAnisotropy`, `depthClamp`,
+- Required adapter features: Vulkan 1.3, `dynamicRendering`, `synchronization2`, `timelineSemaphore`,
+  `shaderDemoteToHelperInvocation` (what `discard` compiles to), the descriptor indexing set for bindless,
+  `bufferDeviceAddress`, `scalarBlockLayout`, `samplerAnisotropy`, `depthClamp`,
   `shaderStorageImageRead/WriteWithoutFormat` (format-less bindless storage images); a queue family with
   graphics + compute. `AdapterInfo` reports unsupported adapters with a reason.
 - Portability: `VK_KHR_portability_enumeration` / `VK_KHR_portability_subset` enabled when exposed (MoltenVK).

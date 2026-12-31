@@ -56,6 +56,8 @@ constexpr std::array k_vulkan12_features{
 constexpr std::array k_vulkan13_features{
     BYTEE_VULKAN_FEATURE(VkPhysicalDeviceVulkan13Features, dynamicRendering),
     BYTEE_VULKAN_FEATURE(VkPhysicalDeviceVulkan13Features, synchronization2),
+    // `discard` compiles to it for Vulkan 1.3.
+    BYTEE_VULKAN_FEATURE(VkPhysicalDeviceVulkan13Features, shaderDemoteToHelperInvocation),
 };
 
 #undef BYTEE_VULKAN_FEATURE

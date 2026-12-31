@@ -3,6 +3,7 @@
 
 #include "color.frag.hpp"
 #include "fullscreen.vert.hpp"
+#include "left_half.frag.hpp"
 #include "pulled.vert.hpp"
 #include "support/error_text.hpp"
 #include "support/gpu_fixture.hpp"
@@ -232,6 +233,20 @@ TEST_CASE_FIXTURE(DeviceFixture, "Depth clamp keeps geometry beyond the near and
     CHECK(all(render_depth(device, {}, too_far), 0.125f));
     CHECK(all(render_depth(device, {.clamp = true}, too_near), 1.0f));
     CHECK(all(render_depth(device, {.clamp = true}, too_far), 0.0f));
+}
+
+TEST_CASE_FIXTURE(DeviceFixture, "Shaders can discard pixels") {
+    gpu::GraphicsPipelineDesc desc = pipeline_desc(shaders::fullscreen_vert);
+    desc.fragment = {.spirv = shaders::left_half_frag};
+    gpu::GraphicsPipeline pipeline = device.create_graphics_pipeline(desc).value();
+    const Rgba8Image image = render(device, [&](gpu::CommandList& commands) {
+        commands.bind_pipeline(pipeline);
+        commands.push_constants(TrianglePushConstants{});
+        commands.draw(3);
+    });
+    CHECK(image.at(31, 32) == k_red);
+    CHECK(image.at(32, 32) == k_background);
+    CHECK(count_pixels(image, k_red) == k_size * k_size / 2);
 }
 
 TEST_CASE_FIXTURE(DeviceFixture, "Alpha blending") {

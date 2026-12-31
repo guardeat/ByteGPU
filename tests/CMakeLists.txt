@@ -54,6 +54,7 @@ target_include_directories(bytee_gpu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
 bytee_add_shaders(bytee_gpu_tests SOURCES
     shaders/average_samples.frag
     shaders/color.frag
+    shaders/left_half.frag
     shaders/cube_shadow.frag
     shaders/cube_view.frag
     shaders/direction.frag

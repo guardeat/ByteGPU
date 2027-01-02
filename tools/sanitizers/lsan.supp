@@ -4,8 +4,9 @@ leak:libvulkan.so
 leak:libVkLayer_khronos_validation.so
 leak:libvulkan_lvp.so
 leak:libLLVM
-# The shaders lavapipe compiles at run time call calloc themselves. That code belongs to no library, and LeakSanitizer may
-# even place it in the test program, so it is recognized by the function it calls: ByteGPU never uses calloc.
-# Reports print it as calloc, but GCC's runtime knows it under its own name for it.
+# The shaders lavapipe compiles at run time call calloc and realloc themselves, and on some processors (AMD) leak what
+# they get. That code belongs to no library, and LeakSanitizer may even place it in the test program, so it is recognized
+# by the functions it calls: ByteGPU uses neither. Only Clang's runtime gives both a name; GCC's calls calloc differently.
 leak:^calloc$
 leak:interceptor_calloc
+leak:^realloc$

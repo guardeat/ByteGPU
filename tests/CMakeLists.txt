@@ -37,6 +37,7 @@ add_executable(bytee_gpu_tests
     graph/test_render_graph.cpp
     gpu/test_bindless.cpp
     gpu/test_commands.cpp
+    gpu/test_compressed_textures.cpp
     gpu/test_compute.cpp
     gpu/test_cube.cpp
     gpu/test_device.cpp

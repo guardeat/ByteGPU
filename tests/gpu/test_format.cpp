@@ -16,6 +16,12 @@ static_assert(is_depth_format(Format::D32Float) && !has_stencil(Format::D32Float
 static_assert(is_depth_format(Format::D32FloatS8Uint) && has_stencil(Format::D32FloatS8Uint));
 static_assert(!is_depth_format(Format::RGBA8Srgb) && is_srgb_format(Format::RGBA8Srgb));
 
+static_assert(image_size(Format::RGBA8Unorm, {.width = 3, .height = 5}) == 60);
+static_assert(image_size(Format::BC1Srgb, {.width = 8, .height = 4}) == 16);
+static_assert(image_size(Format::BC7Srgb, {.width = 9, .height = 1}) == 48); // three blocks
+static_assert(is_block_compressed(Format::BC5Unorm) && !is_block_compressed(Format::RG8Unorm));
+static_assert(is_srgb_format(Format::BC7Srgb) && !is_srgb_format(Format::BC7Unorm));
+
 TEST_CASE("Full mip chains include the 1x1 level") {
     CHECK(full_mip_count({.width = 1, .height = 1}) == 1);
     CHECK(full_mip_count({.width = 256, .height = 256}) == 9);

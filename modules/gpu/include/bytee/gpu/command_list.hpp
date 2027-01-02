@@ -109,6 +109,7 @@ struct TextureBarrier {
 
 // Part of one mip level of a texture, for copies. A zero extent means the whole mip level (from `offset`).
 // Texel data in buffers is tightly packed (rows of extent.width texels, no padding).
+// Regions of block compressed textures consist of whole blocks of 4 x 4 texels, but for the edges of the mip level.
 struct TextureRegion {
     uint32_t mip_level = 0;
     uint32_t base_array_layer = 0;

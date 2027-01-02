@@ -36,14 +36,23 @@ bool region_fits(const TextureInfo& info, const TextureRegion& region, const cor
         return false;
     }
     const core::Extent3D mip = mip_extent(info.extent, region.mip_level);
+    // Compressed blocks are copied whole: an edge lies between two of them, or where the mip level ends.
+    const auto between_blocks = [&info](uint32_t place, uint32_t size) {
+        return !is_block_compressed(info.format) || place % k_block_extent == 0 || place == size;
+    };
+    const auto left = static_cast<uint32_t>(region.offset.x);
+    const auto top = static_cast<uint32_t>(region.offset.y);
+    if (!between_blocks(left, 0) || !between_blocks(top, 0) || !between_blocks(left + extent.width, mip.width) ||
+        !between_blocks(top + extent.height, mip.height)) {
+        return false;
+    }
     return static_cast<uint64_t>(region.offset.x) + extent.width <= mip.width &&
            static_cast<uint64_t>(region.offset.y) + extent.height <= mip.height &&
            static_cast<uint64_t>(region.offset.z) + extent.depth <= mip.depth;
 }
 
 uint64_t region_bytes(const TextureInfo& info, const TextureRegion& region, const core::Extent3D& extent) noexcept {
-    return uint64_t{extent.width} * extent.height * extent.depth * region.array_layer_count *
-           bytes_per_texel(info.format);
+    return image_size(info.format, extent) * region.array_layer_count;
 }
 
 VkBufferImageCopy2 to_vk_copy(const TextureInfo& info, const TextureRegion& region, const core::Extent3D& extent,

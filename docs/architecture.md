@@ -182,6 +182,9 @@ const gpu::TextureInfo& info = device->info(view);          // data lives in the
   Upload/Readback buffers are persistently mapped and accessed with `Device::write()` / `read()`.
 - Textures: 2D (with array layers), cube and 3D, explicit mip count; a default image view (only for usages that need one); format/usage support is checked
   against the GPU (`NotSupported`); invalid descriptions return `InvalidArgument`.
+- Block compressed formats (BC1, BC3, BC5, BC7) are for sampling: a quarter of the memory, or an eighth. Every desktop
+  GPU has them, Apple's too, so they are required like the features below and nobody has to ask. The data comes
+  compressed, mips included (`generate_mips()` cannot write them). `image_size(format, extent)` says how much it is.
 - **Cube textures** (`TextureDimension::TextureCube`) are square 2D textures with exactly 6 layers, so attachments,
   uploads, barriers and `generate_mips()` treat a face as a layer. Layer order: `CubeFace` Right (+X), Left (-X), Up
   (+Y), Down (-Y), Forward (-Z), Backward (+Z), the usual order of cube map files. Every face holds the image a normal
@@ -294,7 +297,7 @@ list is a programmer error.
   a use-after-free is not).
 - Required adapter features: Vulkan 1.3, `dynamicRendering`, `synchronization2`, `timelineSemaphore`,
   `shaderDemoteToHelperInvocation` (what `discard` compiles to), the descriptor indexing set for bindless,
-  `bufferDeviceAddress`, `scalarBlockLayout`, `samplerAnisotropy`, `depthClamp`,
+  `bufferDeviceAddress`, `scalarBlockLayout`, `samplerAnisotropy`, `depthClamp`, `textureCompressionBC`,
   `shaderStorageImageRead/WriteWithoutFormat` (format-less bindless storage images); a queue family with
   graphics + compute. `AdapterInfo` reports unsupported adapters with a reason.
 - Portability: `VK_KHR_portability_enumeration` / `VK_KHR_portability_subset` enabled when exposed (MoltenVK).

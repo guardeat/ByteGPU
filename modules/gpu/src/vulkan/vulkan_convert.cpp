@@ -33,6 +33,13 @@ VkFormat to_vk_format(Format format) noexcept {
     case Format::D16Unorm: return VK_FORMAT_D16_UNORM;
     case Format::D32Float: return VK_FORMAT_D32_SFLOAT;
     case Format::D32FloatS8Uint: return VK_FORMAT_D32_SFLOAT_S8_UINT;
+    case Format::BC1Unorm: return VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
+    case Format::BC1Srgb: return VK_FORMAT_BC1_RGBA_SRGB_BLOCK;
+    case Format::BC3Unorm: return VK_FORMAT_BC3_UNORM_BLOCK;
+    case Format::BC3Srgb: return VK_FORMAT_BC3_SRGB_BLOCK;
+    case Format::BC5Unorm: return VK_FORMAT_BC5_UNORM_BLOCK;
+    case Format::BC7Unorm: return VK_FORMAT_BC7_UNORM_BLOCK;
+    case Format::BC7Srgb: return VK_FORMAT_BC7_SRGB_BLOCK;
     }
     return VK_FORMAT_UNDEFINED;
 }

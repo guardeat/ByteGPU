@@ -71,6 +71,7 @@ today's behaviour. Lighting itself (IBL, materials) belongs in a layer above Byt
 ## Phase 5 — What ByteRender needs
 - [x] **Step 27 — Multisampling.** `sample_count`, samples read in shaders, alpha to coverage.
 - [x] **Step 28 — GPU times.** `write_timestamp()`; the render graph measures its passes (`set_timing`, `pass_times`).
+- [x] **Step 29 — Block compressed textures.** BC1, BC3, BC5, BC7: sampled, uploaded, downloaded.
 
 ## Backlog
 - Null backend for GPU-less unit tests of RHI logic

@@ -27,7 +27,8 @@ struct FeatureBit {
 
 constexpr std::array k_core_features{
     BYTEE_VULKAN_FEATURE(VkPhysicalDeviceFeatures, samplerAnisotropy),
-    BYTEE_VULKAN_FEATURE(VkPhysicalDeviceFeatures, depthClamp), // DepthState::clamp
+    BYTEE_VULKAN_FEATURE(VkPhysicalDeviceFeatures, depthClamp),           // DepthState::clamp
+    BYTEE_VULKAN_FEATURE(VkPhysicalDeviceFeatures, textureCompressionBC), // every desktop GPU, Apple's too
     // Bindless storage images are declared without a format qualifier.
     BYTEE_VULKAN_FEATURE(VkPhysicalDeviceFeatures, shaderStorageImageReadWithoutFormat),
     BYTEE_VULKAN_FEATURE(VkPhysicalDeviceFeatures, shaderStorageImageWriteWithoutFormat),

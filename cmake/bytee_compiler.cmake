@@ -39,25 +39,6 @@ function(bytee_configure_target target)
         if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
             target_compile_options(${target} PRIVATE -Wno-null-dereference)
         endif()
-        # Source locations (asserts, errors, logs) relative to the source tree, like -fmacro-prefix-map below.
-        file(TO_NATIVE_PATH "${PROJECT_SOURCE_DIR}/" source_prefix)
-        target_compile_options(${target} PRIVATE "/d1trimfile:${source_prefix}")
-        if(BYTEE_WARNINGS_AS_ERRORS)
-            target_compile_options(${target} PRIVATE /WX)
-        endif()
-    else()
-        target_compile_options(${target} PRIVATE
-            -Wall -Wextra -Wpedantic
-            -Wshadow -Wconversion -Wsign-conversion -Wdouble-promotion -Wcast-qual
-            -Wnon-virtual-dtor -Woverloaded-virtual -Wold-style-cast
-            -Wnull-dereference -Wimplicit-fallthrough -Wformat=2 -Wmisleading-indentation
-        )
-        # GCC warns about fields a designated initializer leaves out; they take their defaults, on purpose. Its null
-        # dereference analysis runs after inlining and does not know that std::get_if() cannot fail behind a checked
-        # Result: false alarms in optimized builds without LTO (GCC 15). Clang's stays on.
-        if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-            target_compile_options(${target} PRIVATE -Wno-missing-field-initializers -Wno-null-dereference)
-        endif()
         # Source locations (asserts, errors, logs) show paths relative to the source tree, never absolute ones.
         target_compile_options(${target} PRIVATE "-fmacro-prefix-map=${PROJECT_SOURCE_DIR}/=")
         if(BYTEE_WARNINGS_AS_ERRORS)

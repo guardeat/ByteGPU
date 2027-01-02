@@ -484,8 +484,10 @@ core::Result<SyncPoint> Device::present(Swapchain& swapchain, CommandList&& comm
     state.frame_points[slot] = *submitted;
     state.frame_slot = (slot + 1) % static_cast<uint32_t>(state.frame_points.size());
 
-    const VkResult result =
-        impl_->queue(QueueType::Graphics).present(state.swapchain, image, state.present_semaphores[image]);
+    const VkResult result = [&] {
+        const std::shared_lock lock{impl_->memory_mutex};
+        return impl_->queue(QueueType::Graphics).present(state.swapchain, image, state.present_semaphores[image]);
+    }();
     if (result == VK_SUBOPTIMAL_KHR || result == VK_ERROR_OUT_OF_DATE_KHR) {
         state.needs_recreate = true; // handled by the next acquire(); the frame itself was submitted
     } else if (result == VK_ERROR_SURFACE_LOST_KHR) {

@@ -12,7 +12,11 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
+#include <thread>
+#include <utility>
 #include <vector>
 
 namespace core = bytee::core;
@@ -227,4 +231,44 @@ TEST_CASE_FIXTURE(bytee::tests::GpuFixture, "The compute pipeline capacity is en
     auto second = device->create_compute_pipeline({.shader = {.spirv = shaders::squares_comp}});
     REQUIRE_FALSE(second.has_value());
     CHECK(second.error().code() == core::ErrorCode::LimitExceeded);
+}
+
+TEST_CASE_FIXTURE(DeviceFixture, "Resources come and go on other threads while shaders run") {
+    const gpu::ComputePipeline pipeline = make_gradient_pipeline(device);
+    std::atomic<bool> stop = false;
+    std::atomic<int> failures = 0;
+    const auto load = [&] {
+        const std::array<std::byte, 16> pixels{};
+        while (!stop) {
+            const auto texture = device.create_texture({.extent = {.width = 2, .height = 2},
+                                                        .format = gpu::Format::RGBA8Unorm,
+                                                        .usage = TextureUsage::Sampled | TextureUsage::CopyDst});
+            const auto buffer =
+                device.create_buffer({.size = 4096, .usage = gpu::BufferUsage::Storage | gpu::BufferUsage::CopyDst});
+            const bool loaded = texture && buffer && device.upload(*texture, pixels, {}).has_value() &&
+                                device.upload(*buffer, 0, pixels).has_value();
+            failures += loaded ? 0 : 1;
+        }
+    };
+    std::array loaders{std::thread{load}, std::thread{load}};
+    for (int i = 0; i < 40; ++i) {
+        // Large enough for memory of its own, which goes with it.
+        const auto texture = device.create_texture({.extent = {.width = 2048, .height = 2048},
+                                                    .format = gpu::Format::RGBA8Unorm,
+                                                    .usage = TextureUsage::Storage | TextureUsage::ColorAttachment});
+        auto commands = device.begin_commands();
+        if (!texture || !commands) {
+            ++failures;
+            continue;
+        }
+        record_gradient(*commands, pipeline, *texture);
+        const auto done = device.submit(std::move(*commands));
+        failures += done && device.wait(*done) ? 0 : 1;
+    }
+    stop = true;
+    for (std::thread& loader : loaders) {
+        loader.join();
+    }
+    CHECK(failures == 0);
+    CHECK(device.wait_idle().has_value());
 }

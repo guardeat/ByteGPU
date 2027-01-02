@@ -247,10 +247,20 @@ void detail::DeviceImpl::write_bindless(TextureHandle texture, const vulkan::Tex
     }
 }
 
+void detail::DeviceImpl::free_memory(VkBuffer buffer, VmaAllocation allocation) const noexcept {
+    const std::scoped_lock lock{memory_mutex};
+    vmaDestroyBuffer(allocator, buffer, allocation);
+}
+
+void detail::DeviceImpl::free_memory(VkImage image, VmaAllocation allocation) const noexcept {
+    const std::scoped_lock lock{memory_mutex};
+    vmaDestroyImage(allocator, image, allocation);
+}
+
 void detail::DeviceImpl::destroy_now(BufferHandle buffer) {
     const std::scoped_lock lock{resources.mutex};
     vulkan::BufferRecord& record = resources.buffers.get(buffer);
-    vmaDestroyBuffer(allocator, record.buffer, record.allocation);
+    free_memory(record.buffer, record.allocation);
     live_objects.remove(record.tracker_id);
     resources.buffers.remove(buffer);
 }
@@ -260,7 +270,7 @@ void detail::DeviceImpl::destroy_now(TextureHandle texture) {
     vulkan::TextureRecord& record = resources.textures.get(texture);
     destroy_views(*this, record);
     if (!record.external) {
-        vmaDestroyImage(allocator, record.image, record.allocation);
+        free_memory(record.image, record.allocation);
     }
     live_objects.remove(record.tracker_id);
     resources.textures.remove(texture);
@@ -316,7 +326,7 @@ core::Result<Buffer> Device::create_buffer(const BufferDesc& desc) {
         }
     }
     if (!handle.is_valid()) {
-        vmaDestroyBuffer(impl.allocator, record.buffer, record.allocation);
+        impl.free_memory(record.buffer, record.allocation);
         return core::make_error(core::ErrorCode::LimitExceeded,
                                 "buffer '{}': the device's buffer capacity ({}) is reached", name,
                                 impl.resources.buffers.capacity());
@@ -458,7 +468,7 @@ core::Result<Texture> Device::create_texture(const TextureDesc& desc) {
     if (desc.usage.has_any(k_view_usages)) {
         if (const VkResult result = impl.vk.vkCreateImageView(impl.device, &view_info, nullptr, &record.view);
             result != VK_SUCCESS) {
-            vmaDestroyImage(impl.allocator, record.image, record.allocation);
+            impl.free_memory(record.image, record.allocation);
             return impl.fail(result, "vkCreateImageView");
         }
         vulkan::set_debug_name(impl.device, VK_OBJECT_TYPE_IMAGE_VIEW, record.view, std::format("{} view", name));
@@ -467,7 +477,7 @@ core::Result<Texture> Device::create_texture(const TextureDesc& desc) {
     if (desc.usage.has_any(TextureUsage::ColorAttachment | TextureUsage::DepthStencilAttachment)) {
         if (const VkResult result = create_attachment_views(impl, desc, name, record); result != VK_SUCCESS) {
             destroy_views(impl, record);
-            vmaDestroyImage(impl.allocator, record.image, record.allocation);
+            impl.free_memory(record.image, record.allocation);
             return impl.fail(result, "vkCreateImageView (attachment)");
         }
     }
@@ -498,7 +508,7 @@ core::Result<Texture> Device::create_texture(const TextureDesc& desc) {
         impl.write_bindless(handle, impl.resources.textures.get(handle));
     } else {
         destroy_views(impl, record);
-        vmaDestroyImage(impl.allocator, record.image, record.allocation);
+        impl.free_memory(record.image, record.allocation);
         return core::make_error(core::ErrorCode::LimitExceeded,
                                 "texture '{}': the device's texture capacity ({}) is reached", name,
                                 impl.resources.textures.capacity());

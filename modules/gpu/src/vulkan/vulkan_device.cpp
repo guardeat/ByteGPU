@@ -241,8 +241,11 @@ core::Result<SyncPoint> detail::DeviceImpl::submit(QueueType type,
         return lost_error();
     }
     uint64_t value = 0;
-    if (const VkResult result = queue(type).submit(command_buffers, waits, signals, value); result != VK_SUCCESS) {
-        return fail(result, "vkQueueSubmit2");
+    {
+        const std::shared_lock lock{memory_mutex};
+        if (const VkResult result = queue(type).submit(command_buffers, waits, signals, value); result != VK_SUCCESS) {
+            return fail(result, "vkQueueSubmit2");
+        }
     }
     BYTEE_TRY(collect());
     return SyncPoint{.queue = type, .value = value};

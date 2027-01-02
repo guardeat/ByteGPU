@@ -269,7 +269,8 @@ list is a programmer error.
 - Frames in flight: 2 (configurable). Per-frame data uses persistently mapped ring buffers.
 
 ## 9. Threading
-- Resource creation and destruction are thread-safe.
+- Resource creation and destruction are thread-safe. Memory is not freed while another thread submits: MoltenVK names all
+  memory to Metal with every submission, and Metal refuses work that names memory which is gone.
 - `CommandList`s are recorded on any thread, one thread per list at a time, with per-thread command pools.
 - Each queue is submitted from one thread at a time (internally synchronized).
 

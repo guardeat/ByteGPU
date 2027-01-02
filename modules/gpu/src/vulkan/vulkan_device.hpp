@@ -20,6 +20,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <span>
 #include <string>
 #include <vector>
@@ -214,6 +215,10 @@ struct BYTEE_HIDDEN detail::DeviceImpl {
 
     vulkan::ResourcePools resources;
     vulkan::RetireLists retired;
+    // Submitting and presenting share it; freeing memory takes it alone. Vulkan does not ask for that, but MoltenVK
+    // names all memory of the device to Metal with every submission, used or not: if some is freed meanwhile on another
+    // thread, Metal refuses the work ("Invalid Resource") and the device is lost.
+    mutable std::shared_mutex memory_mutex;
     detail::LiveObjectTracker live_objects; // child resources, for leak reports
     vulkan::CommandContextPool contexts;
 
@@ -264,6 +269,9 @@ struct BYTEE_HIDDEN detail::DeviceImpl {
     [[nodiscard]] core::Result<void> collect();
 
     void destroy_now(const vulkan::RetiredObject& object) const noexcept;
+    // With their memory; the only places that free any.
+    void free_memory(VkBuffer buffer, VmaAllocation allocation) const noexcept;
+    void free_memory(VkImage image, VmaAllocation allocation) const noexcept;
 
     // Called by ResourceReleaser when the owning Resource is destroyed: retires the handle (deferred destruction).
     void release(BufferHandle buffer);
